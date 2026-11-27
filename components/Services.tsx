@@ -4,7 +4,7 @@ import {
   Plus, Search, FileText, Trash2, Edit, X, Save, 
   MessageSquare, Table as TableIcon,
   ArrowRight, CopyPlus, Loader2,
-  Users as UsersIcon, Check, XCircle, ChevronLeft, ChevronRight,
+  Users as UsersIcon, Check, XCircle, ChevronLeft, ChevronRight, ChevronDown,
   MapPin, CalendarDays, Car, Barcode, Box, DollarSign,
   ScanBarcode, Cpu, RefreshCw, LogOut as LogOutIcon, ArrowDown,
   AlertTriangle
@@ -56,6 +56,16 @@ const Services: React.FC<ServicesProps> = ({
   
   // Estado para controlar qual item está sendo deletado (confirmação visual)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+
+  // Estado para controlar grupos de clientes expandidos no mesmo dia
+  const [expandedCustomerGroups, setExpandedCustomerGroups] = useState<Record<string, boolean>>({});
+
+  const toggleCustomerGroup = (groupKey: string) => {
+    setExpandedCustomerGroups(prev => ({
+      ...prev,
+      [groupKey]: !prev[groupKey]
+    }));
+  };
 
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'realized' | 'improductive' | 'cancelled'>('realized');
@@ -179,17 +189,33 @@ const Services: React.FC<ServicesProps> = ({
     });
   }, [services, searchTerm, activeFilter, selectedMonth, selectedYear]);
 
-  // Agrupamento por Data para a visualização
+  // Agrupamento por Data e por Cliente no mesmo dia para a visualização
   const groupedServices = useMemo(() => {
-    const groups: Record<string, Service[]> = {};
+    const groupsByDate: Record<string, { groupKey: string; customerName: string; services: Service[] }[]> = {};
+    const customerIndexByDate: Record<string, Record<string, number>> = {};
+
     filteredServices.forEach(service => {
-        if (!groups[service.date]) {
-            groups[service.date] = [];
-        }
-        groups[service.date].push(service);
+      if (!groupsByDate[service.date]) {
+        groupsByDate[service.date] = [];
+        customerIndexByDate[service.date] = {};
+      }
+      const normalizedCustomer = (service.customerName || '').trim().toUpperCase();
+      const groupKey = `${service.date}::${normalizedCustomer}`;
+      const existingIdx = customerIndexByDate[service.date][normalizedCustomer];
+
+      if (existingIdx !== undefined) {
+        groupsByDate[service.date][existingIdx].services.push(service);
+      } else {
+        customerIndexByDate[service.date][normalizedCustomer] = groupsByDate[service.date].length;
+        groupsByDate[service.date].push({
+          groupKey,
+          customerName: service.customerName,
+          services: [service]
+        });
+      }
     });
-    // Retorna ordenado (as chaves do objeto não garantem ordem, então vamos manipular no render)
-    return groups;
+
+    return groupsByDate;
   }, [filteredServices]);
 
   // Helper para estilos de badge (Tipo de Serviço)
@@ -479,165 +505,237 @@ const Services: React.FC<ServicesProps> = ({
                             </td>
                         </tr>
 
-                        {/* Serviços do Dia */}
-                        {groupedServices[date].map((s) => {
-                          const isImproductive = s.status === ServiceStatus.IMPRODUTIVO;
-                          const isCancelled = s.status === ServiceStatus.CANCELADO;
+                        {/* Serviços do Dia (Agrupados por Cliente quando houver mais de 1 no mesmo dia) */}
+                        {groupedServices[date].map((customerGroup) => {
+                          const hasMultiple = customerGroup.services.length > 1;
+                          const isExpanded = !!expandedCustomerGroups[customerGroup.groupKey];
+                          const totalGroupValue = hasMultiple
+                            ? customerGroup.services.reduce((acc, item) => acc + (item.value || 0), 0)
+                            : 0;
+                          const hiddenImproductiveCount = hasMultiple && !isExpanded
+                            ? customerGroup.services.slice(1).filter(item => item.status === ServiceStatus.IMPRODUTIVO).length
+                            : 0;
 
                           return (
-                            <tr 
-                              key={s.id} 
-                              className={`transition-colors group border-l-4 ${
-                                isImproductive 
-                                  ? 'bg-amber-50/90 hover:bg-amber-100/90 border-l-amber-500 shadow-[inset_0_1px_0_rgba(245,158,11,0.2)]' 
-                                  : isCancelled 
-                                  ? 'bg-rose-50/40 hover:bg-rose-50/80 border-l-rose-400 opacity-80' 
-                                  : 'hover:bg-slate-50/80 border-l-transparent'
-                              }`}
-                            >
-                                <td className="px-3 py-2 text-[10px] font-bold text-slate-400 whitespace-nowrap">{new Date(s.date + 'T12:00:00').toLocaleDateString('pt-BR')}</td>
-                                
-                                {/* Coluna de Status com Super Destaque para Improdutivo */}
-                                <td className="px-3 py-2 text-center whitespace-nowrap">
-                                  {isImproductive ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[9px] font-black uppercase bg-amber-500 text-slate-950 border border-amber-600 shadow-sm animate-pulse tracking-wider">
-                                      <AlertTriangle size={11} className="text-slate-950 flex-shrink-0" />
-                                      IMPRODUTIVO
-                                    </span>
-                                  ) : isCancelled ? (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase bg-rose-100 text-rose-700 border border-rose-200">
-                                      CANCELADO
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase bg-emerald-100 text-emerald-700 border border-emerald-200">
-                                      REALIZADO
-                                    </span>
-                                  )}
-                                </td>
+                            <React.Fragment key={customerGroup.groupKey}>
+                              {customerGroup.services.map((s, idx) => {
+                                const isFirst = idx === 0;
+                                const isHiddenChild = !isFirst && !isExpanded;
+                                const isImproductive = s.status === ServiceStatus.IMPRODUTIVO;
+                                const isCancelled = s.status === ServiceStatus.CANCELADO;
 
-                                <td className="px-3 py-2 text-[10px] uppercase max-w-[150px]" title={s.customerName}>
-                                  <p className="font-black text-slate-800 truncate">{s.customerName}</p>
-                                  {isImproductive && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setViewingImproductiveReason(s)}
-                                      className="inline-flex items-center gap-1 text-[8px] font-black text-amber-900 uppercase bg-amber-200/90 hover:bg-amber-300 px-1.5 py-0.5 rounded mt-0.5 border border-amber-400 transition-colors cursor-pointer text-left"
-                                      title="Clique para ver o motivo pelo qual ficou improdutivo"
-                                    >
-                                      <span>⚠️</span>
-                                      <span className="truncate max-w-[120px]">
-                                        {s.improductiveReason ? `Motivo: ${s.improductiveReason}` : 'Improdutivo • Recebível'}
-                                      </span>
-                                    </button>
-                                  )}
-                                </td>
-
-                                <td className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase max-w-[100px] truncate" title={s.neighborhood}>
-                                    <div className="flex items-center">
-                                        <MapPin size={10} className="text-slate-300 mr-1" />
-                                        {s.neighborhood}
-                                    </div>
-                                </td>
-                                <td className="px-2 py-2 text-center whitespace-nowrap">
-                                    <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getTypeStyle(s.type)}`}>
-                                        {s.type.substring(0, 10)}{s.type.length > 10 ? '.' : ''}
-                                    </span>
-                                </td>
-                                <td className="px-2 py-2 text-center whitespace-nowrap">
-                                    <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getCompanyStyle(s.company)}`}>
-                                        {s.company.substring(0, 10)}
-                                    </span>
-                                </td>
-                                <td className="px-3 py-2 text-center whitespace-nowrap max-w-[250px] truncate" title={s.vehicle}>
-                                    <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded max-w-full truncate">
-                                        {s.vehicle || '-'}
-                                    </span>
-                                </td>
-                                <td className="px-3 py-2 text-center whitespace-nowrap">
-                                    {/* PLACA COM ESTILO PERSONALIZADO: Fundo Cinza Médio, Letra Preta, Borda */}
-                                    <span className="inline-block px-2 py-0.5 bg-[#cbd5e1] text-black border border-[#94a3b8] rounded text-[10px] font-black uppercase tracking-widest shadow-sm min-w-[70px]">
-                                        {s.plate}
-                                    </span>
-                                </td>
-
-                                <td className="px-3 py-2 whitespace-nowrap text-right">
-                                    {isImproductive ? (
-                                      <div>
-                                        <span className="inline-block px-2 py-0.5 rounded bg-amber-200/90 border border-amber-400 text-[11px] font-black text-amber-950 shadow-xs">
-                                          R$ {s.value.toFixed(2)}
-                                        </span>
-                                        <span className="block text-[8px] font-bold text-amber-700 uppercase tracking-tighter mt-0.5">
-                                          Improdutivo
-                                        </span>
-                                      </div>
-                                    ) : (
-                                      <span className="text-[10px] font-black text-slate-900">
-                                        {s.value === 0 ? '' : `R$${s.value.toFixed(2)}`}
-                                      </span>
-                                    )}
-                                </td>
-
-                                <td className="px-3 py-2 print:hidden whitespace-nowrap">
-                                    <div className="flex items-center justify-center space-x-1">
-                                    {s.status === ServiceStatus.CANCELADO && (
-                                      <button 
-                                        type="button"
-                                        onClick={() => setViewingReason(s)} 
-                                        className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-all"
-                                        title="Ver motivo do cancelamento"
-                                      >
-                                        <MessageSquare size={14} />
-                                      </button>
-                                    )}
-
-                                    {s.status === ServiceStatus.IMPRODUTIVO && (
-                                      <button 
-                                        type="button"
-                                        onClick={() => setViewingImproductiveReason(s)} 
-                                        className="p-1.5 text-amber-600 bg-amber-100/60 hover:bg-amber-100 rounded-lg transition-all ring-1 ring-amber-300"
-                                        title="Ver motivo do serviço improdutivo"
-                                      >
-                                        <AlertTriangle size={14} />
-                                      </button>
-                                    )}
-                                    
-                                    {/* Botão de Ver Equipamento (Instalação, Troca ou Retirada) */}
-                                    {(s.imei || s.removedImei) && (
-                                        <button 
-                                            onClick={(e) => openEquipmentModal(e, s)}
-                                            className="p-1.5 text-slate-300 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-all"
-                                            title="Ver Equipamentos (Instalado/Retirado)"
-                                        >
-                                            <ScanBarcode size={14} />
-                                        </button>
-                                    )}
-
-                                    {canEdit && (
-                                        <>
-                                        {confirmingDeleteId === s.id ? (
-                                            <div className="flex items-center bg-rose-50 rounded-lg p-0.5 animate-in zoom-in duration-200">
-                                            <button onClick={(e) => confirmDelete(e, s.id)} className="p-1 bg-rose-500 text-white rounded hover:bg-rose-600 transition-colors mr-1">
-                                                <Check size={12} strokeWidth={3} />
-                                            </button>
-                                            <button onClick={cancelDelete} className="p-1 text-slate-500 hover:bg-slate-200 rounded hover:text-slate-700 transition-colors">
-                                                <XCircle size={12} />
-                                            </button>
-                                            </div>
+                                return (
+                                  <tr 
+                                    key={s.id} 
+                                    className={`${isHiddenChild ? 'hidden print:table-row' : ''} transition-colors group border-l-4 ${
+                                      isImproductive 
+                                        ? 'bg-amber-50/90 hover:bg-amber-100/90 border-l-amber-500 shadow-[inset_0_1px_0_rgba(245,158,11,0.2)]' 
+                                        : isCancelled 
+                                        ? 'bg-rose-50/40 hover:bg-rose-50/80 border-l-rose-400 opacity-80' 
+                                        : !isFirst
+                                        ? 'bg-sky-50/30 hover:bg-sky-50/70 border-l-[#00AEEF]/60'
+                                        : hasMultiple && isExpanded
+                                        ? 'bg-sky-50/50 hover:bg-sky-50/80 border-l-[#00AEEF]'
+                                        : 'hover:bg-slate-50/80 border-l-transparent'
+                                    }`}
+                                  >
+                                      <td className="px-3 py-2 text-[10px] font-bold text-slate-400 whitespace-nowrap">{new Date(s.date + 'T12:00:00').toLocaleDateString('pt-BR')}</td>
+                                      
+                                      {/* Coluna de Status com Super Destaque para Improdutivo */}
+                                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                                        {isImproductive ? (
+                                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[9px] font-black uppercase bg-amber-500 text-slate-950 border border-amber-600 shadow-sm animate-pulse tracking-wider">
+                                            <AlertTriangle size={11} className="text-slate-950 flex-shrink-0" />
+                                            IMPRODUTIVO
+                                          </span>
+                                        ) : isCancelled ? (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase bg-rose-100 text-rose-700 border border-rose-200">
+                                            CANCELADO
+                                          </span>
                                         ) : (
-                                            <>
-                                            <button type="button" onClick={() => {setEditingService(s); setFormData(s); setShowForm(true);}} className="p-1.5 text-slate-300 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all">
-                                                <Edit size={14} />
-                                            </button>
-                                            <button type="button" onClick={(e) => initiateDelete(e, s.id)} className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all">
-                                                <Trash2 size={14} />
-                                            </button>
-                                            </>
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[9px] font-black uppercase bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                            REALIZADO
+                                          </span>
                                         )}
-                                        </>
-                                    )}
-                                    </div>
-                                </td>
-                            </tr>
+                                      </td>
+
+                                      <td className="px-3 py-2 text-[10px] uppercase max-w-[230px]" title={s.customerName}>
+                                        {isFirst && hasMultiple ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleCustomerGroup(customerGroup.groupKey)}
+                                            className="w-full flex items-center justify-between gap-2 text-left uppercase group/toggle cursor-pointer"
+                                            title={isExpanded ? 'Clique para recolher os serviços deste cliente' : `Clique para abrir todos os ${customerGroup.services.length} serviços deste cliente`}
+                                          >
+                                            <p className="font-black uppercase text-slate-800 group-hover/toggle:text-[#00AEEF] transition-colors truncate">
+                                              {s.customerName}
+                                            </p>
+                                            <span
+                                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase transition-all flex-shrink-0 border print:hidden ${
+                                                isExpanded
+                                                  ? 'bg-[#0A192F] text-white border-[#0A192F] shadow-sm'
+                                                  : 'bg-sky-50 text-[#0A192F] border-sky-200 group-hover/toggle:bg-sky-100 group-hover/toggle:border-[#00AEEF]'
+                                              }`}
+                                            >
+                                              <span>{customerGroup.services.length}</span>
+                                              <ChevronDown
+                                                size={12}
+                                                className={`transition-transform duration-200 text-[#00AEEF] ${isExpanded ? 'rotate-180' : ''}`}
+                                              />
+                                            </span>
+                                          </button>
+                                        ) : !isFirst ? (
+                                          <div className="flex items-center gap-1.5 pl-2 uppercase">
+                                            <span className="text-[9px] font-black text-[#00AEEF] bg-sky-100/70 border border-sky-200/80 px-1.5 py-0.2 rounded flex-shrink-0 print:hidden">
+                                              #{idx + 1}
+                                            </span>
+                                            <p className="font-bold uppercase text-slate-600 truncate">{s.customerName}</p>
+                                          </div>
+                                        ) : (
+                                          <p className="font-black uppercase text-slate-800 truncate">{s.customerName}</p>
+                                        )}
+
+                                        {isImproductive && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setViewingImproductiveReason(s)}
+                                            className="inline-flex items-center gap-1 text-[8px] font-black text-amber-900 uppercase bg-amber-200/90 hover:bg-amber-300 px-1.5 py-0.5 rounded mt-0.5 border border-amber-400 transition-colors cursor-pointer text-left"
+                                            title="Clique para ver o motivo pelo qual ficou improdutivo"
+                                          >
+                                            <span>⚠️</span>
+                                            <span className="truncate max-w-[140px]">
+                                              {s.improductiveReason ? `Motivo: ${s.improductiveReason}` : 'Improdutivo • Recebível'}
+                                            </span>
+                                          </button>
+                                        )}
+
+                                        {isFirst && hiddenImproductiveCount > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleCustomerGroup(customerGroup.groupKey)}
+                                            className="inline-flex items-center gap-1 text-[8px] font-black text-amber-900 uppercase bg-amber-100 hover:bg-amber-200 px-1.5 py-0.5 rounded mt-0.5 border border-amber-300 transition-colors cursor-pointer print:hidden"
+                                            title="Há serviços improdutivos recolhidos neste cliente. Clique para expandir."
+                                          >
+                                            <span>⚠️</span>
+                                            <span>+{hiddenImproductiveCount} improdutivo{hiddenImproductiveCount > 1 ? 's' : ''}</span>
+                                          </button>
+                                        )}
+                                      </td>
+
+                                      <td className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase max-w-[100px] truncate" title={s.neighborhood}>
+                                          <div className="flex items-center">
+                                              <MapPin size={10} className="text-slate-300 mr-1" />
+                                              {s.neighborhood}
+                                          </div>
+                                      </td>
+                                      <td className="px-2 py-2 text-center whitespace-nowrap">
+                                          <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getTypeStyle(s.type)}`}>
+                                              {s.type.substring(0, 10)}{s.type.length > 10 ? '.' : ''}
+                                          </span>
+                                      </td>
+                                      <td className="px-2 py-2 text-center whitespace-nowrap">
+                                          <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getCompanyStyle(s.company)}`}>
+                                              {s.company.substring(0, 10)}
+                                          </span>
+                                      </td>
+                                      <td className="px-3 py-2 text-center whitespace-nowrap max-w-[250px] truncate" title={s.vehicle}>
+                                          <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded max-w-full truncate">
+                                              {s.vehicle || '-'}
+                                          </span>
+                                      </td>
+                                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                                          {/* PLACA COM ESTILO PERSONALIZADO: Fundo Cinza Médio, Letra Preta, Borda */}
+                                          <span className="inline-block px-2 py-0.5 bg-[#cbd5e1] text-black border border-[#94a3b8] rounded text-[10px] font-black uppercase tracking-widest shadow-sm min-w-[70px]">
+                                              {s.plate}
+                                          </span>
+                                      </td>
+
+                                      <td className="px-3 py-2 whitespace-nowrap text-right">
+                                          {isImproductive ? (
+                                            <div>
+                                              <span className="inline-block px-2 py-0.5 rounded bg-amber-200/90 border border-amber-400 text-[11px] font-black text-amber-950 shadow-xs">
+                                                R$ {s.value.toFixed(2)}
+                                              </span>
+                                              <span className="block text-[8px] font-bold text-amber-700 uppercase tracking-tighter mt-0.5">
+                                                Improdutivo
+                                              </span>
+                                            </div>
+                                          ) : (
+                                            <span className="text-[10px] font-black text-slate-900">
+                                              {s.value === 0 ? '' : `R$${s.value.toFixed(2)}`}
+                                            </span>
+                                          )}
+                                          {isFirst && hasMultiple && !isExpanded && totalGroupValue > 0 && (
+                                            <span className="block text-[8px] font-black text-[#00AEEF] uppercase tracking-tight mt-0.5 print:hidden">
+                                              Total ({customerGroup.services.length}): R${totalGroupValue.toFixed(2)}
+                                            </span>
+                                          )}
+                                      </td>
+
+                                      <td className="px-3 py-2 print:hidden whitespace-nowrap">
+                                          <div className="flex items-center justify-center space-x-1">
+                                          {s.status === ServiceStatus.CANCELADO && (
+                                            <button 
+                                              type="button"
+                                              onClick={() => setViewingReason(s)} 
+                                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-all"
+                                              title="Ver motivo do cancelamento"
+                                            >
+                                              <MessageSquare size={14} />
+                                            </button>
+                                          )}
+
+                                          {s.status === ServiceStatus.IMPRODUTIVO && (
+                                            <button 
+                                              type="button"
+                                              onClick={() => setViewingImproductiveReason(s)} 
+                                              className="p-1.5 text-amber-600 bg-amber-100/60 hover:bg-amber-100 rounded-lg transition-all ring-1 ring-amber-300"
+                                              title="Ver motivo do serviço improdutivo"
+                                            >
+                                              <AlertTriangle size={14} />
+                                            </button>
+                                          )}
+                                          
+                                          {/* Botão de Ver Equipamento (Instalação, Troca ou Retirada) */}
+                                          {(s.imei || s.removedImei) && (
+                                              <button 
+                                                  onClick={(e) => openEquipmentModal(e, s)}
+                                                  className="p-1.5 text-slate-300 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition-all"
+                                                  title="Ver Equipamentos (Instalado/Retirado)"
+                                              >
+                                                  <ScanBarcode size={14} />
+                                              </button>
+                                          )}
+
+                                          {canEdit && (
+                                              <>
+                                              {confirmingDeleteId === s.id ? (
+                                                  <div className="flex items-center bg-rose-50 rounded-lg p-0.5 animate-in zoom-in duration-200">
+                                                  <button onClick={(e) => confirmDelete(e, s.id)} className="p-1 bg-rose-500 text-white rounded hover:bg-rose-600 transition-colors mr-1">
+                                                      <Check size={12} strokeWidth={3} />
+                                                  </button>
+                                                  <button onClick={cancelDelete} className="p-1 text-slate-500 hover:bg-slate-200 rounded hover:text-slate-700 transition-colors">
+                                                      <XCircle size={12} />
+                                                  </button>
+                                                  </div>
+                                              ) : (
+                                                  <>
+                                                  <button type="button" onClick={() => {setEditingService(s); setFormData(s); setShowForm(true);}} className="p-1.5 text-slate-300 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all">
+                                                      <Edit size={14} />
+                                                  </button>
+                                                  <button type="button" onClick={(e) => initiateDelete(e, s.id)} className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all">
+                                                      <Trash2 size={14} />
+                                                  </button>
+                                                  </>
+                                              )}
+                                              </>
+                                          )}
+                                          </div>
+                                      </td>
+                                  </tr>
+                                );
+                              })}
+                            </React.Fragment>
                           );
                         })}
                     </React.Fragment>
