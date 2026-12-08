@@ -425,9 +425,9 @@ const App: React.FC = () => {
   const dashboardServices = useMemo(() => {
     if (!currentUser) return [];
     if (currentUser.role === UserRole.TECHNICIAN) return services.filter(s => s.technicianId === currentUser.id);
-    if (viewingTechnicianId) return services.filter(s => s.technicianId === viewingTechnicianId);
+    // Na página Início, Admin e Master sempre visualizam o resumo geral completo
     return services;
-  }, [services, currentUser, viewingTechnicianId]);
+  }, [services, currentUser]);
 
   // Contagem de notificações não lidas
   const unreadCount = useMemo(() => {
@@ -470,7 +470,7 @@ const App: React.FC = () => {
           reimbursements={visibleReimbursements} 
           currentUser={currentUser} 
           users={users} 
-          viewingTechnicianId={viewingTechnicianId} 
+          viewingTechnicianId={null} 
           onViewTechnician={(id) => { setViewingTechnicianId(id); setActiveTab('services'); setIsMobileSummaryDetail(false); }} 
           trackers={trackers} 
           onNavigateTab={(tab: any) => {
@@ -482,7 +482,7 @@ const App: React.FC = () => {
           onCloseMobileSummaryDetail={() => setIsMobileSummaryDetail(false)}
         />;
       case 'services':
-        return <Services services={visibleServices} currentUser={currentUser} users={users} onSaveService={handleSaveService} onDeleteService={handleDeleteService} viewingTechnicianId={viewingTechnicianId} onClearFilter={() => setViewingTechnicianId(null)} onFilterByTech={(id) => setViewingTechnicianId(id)} trackers={trackers} />;
+        return <Services services={visibleServices} reimbursements={visibleReimbursements} currentUser={currentUser} users={users} onSaveService={handleSaveService} onDeleteService={handleDeleteService} viewingTechnicianId={viewingTechnicianId} onClearFilter={() => setViewingTechnicianId(null)} onFilterByTech={(id) => setViewingTechnicianId(id)} trackers={trackers} />;
       case 'trackers':
         return <Trackers trackers={visibleTrackers} currentUser={currentUser} users={users} onSaveTracker={handleSaveTracker} onDeleteTracker={handleDeleteTracker} />;
       case 'reimbursements':
@@ -600,65 +600,72 @@ const App: React.FC = () => {
 
       <div className="flex-1 flex flex-col overflow-hidden relative">
           
-          {/* HEADER DESKTOP ESTILO PRETO METÁLICO & COCKPIT TÁTICO */}
-          <header className={`hidden md:flex items-center justify-between px-8 py-3.5 bg-[#0B0F17]/95 border-b border-red-500/20 backdrop-blur-md z-30 relative ${isDemoMode ? 'mt-14' : ''}`}>
-              {/* Feixe sutil vermelho inferior */}
-              <div className="absolute bottom-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-red-500/40 to-transparent pointer-events-none"></div>
-
-              {/* Status do Cockpit no Desktop */}
-              <div className="flex items-center space-x-3">
-                <div className="flex items-center space-x-2 px-3 py-1 rounded-full bg-[#121824] border border-red-500/30 shadow-[0_0_10px_rgba(239,68,68,0.15)]">
-                  <span className="flex h-2 w-2 relative">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                  </span>
-                  <span className="text-[10px] font-black text-slate-300 tracking-wider uppercase">SISTEMA ATIVO</span>
-                  <span className="text-red-500 font-black text-xs">•</span>
-                  <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-widest">MONITORAMENTO 24H</span>
-                </div>
+          {/* HEADER DESKTOP CLEAN */}
+          <header className={`hidden md:flex items-center justify-between px-8 py-3.5 bg-[#0B0E14]/90 border-b border-white/[0.06] backdrop-blur-md z-30 relative ${isDemoMode ? 'mt-14' : ''}`}>
+              {/* Breadcrumb / Contexto da Página */}
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <span className="font-semibold tracking-tight text-slate-200 whitespace-nowrap">AiroTracker</span>
+                <span className="text-slate-600" aria-hidden="true">/</span>
+                <span className="text-slate-400 font-medium whitespace-nowrap">
+                  {activeTab === 'dashboard'
+                    ? (currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MASTER ? 'Início' : 'Resumo')
+                    : activeTab === 'services'
+                    ? 'Serviços'
+                    : activeTab === 'trackers'
+                    ? 'Rastreadores'
+                    : activeTab === 'reimbursements'
+                    ? 'Reembolsos'
+                    : activeTab === 'users'
+                    ? 'Usuários'
+                    : 'Perfil'}
+                </span>
               </div>
 
               {/* Controles do Lado Direito */}
-              <div className="flex items-center space-x-4">
+              <div className="flex items-center gap-3">
                 {/* Botão de Notificações */}
-                <button 
+                <button
                    type="button"
                    onClick={() => setIsNotificationsOpen(true)}
-                   className="p-2.5 bg-[#121824] border border-red-500/30 rounded-xl text-slate-300 hover:text-white hover:border-red-500/60 hover:shadow-[0_0_12px_rgba(239,68,68,0.3)] active:scale-95 transition-all relative group cursor-pointer"
+                   className="p-2 bg-white/[0.04] border border-white/[0.07] rounded-xl text-slate-300 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-colors relative cursor-pointer"
                    title="Notificações"
+                   aria-label="Notificações"
                 >
-                   <Bell size={18} className="group-hover:scale-110 transition-transform" />
+                   <Bell size={17} />
                    {unreadCount > 0 && (
-                      <span className="absolute -top-1 -right-1 flex h-4 w-4">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-4 w-4 bg-red-600 border border-[#0B0F17] shadow-[0_0_8px_#EF4444]"></span>
+                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-semibold text-white flex items-center justify-center tabular-nums">
+                        {unreadCount > 9 ? '9+' : unreadCount}
                       </span>
                    )}
                 </button>
 
                 {/* Identificação de Perfil no Header */}
-                <button 
+                <button
                   type="button"
                   onClick={() => setActiveTab('profile')}
-                  className="flex items-center space-x-3 pl-4 border-l border-slate-800 text-left cursor-pointer group"
+                  className="flex items-center gap-2.5 pl-3 border-l border-white/[0.08] text-left cursor-pointer group"
                   title="Acessar meu perfil"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#1C2436] to-[#0D121B] border border-red-500/40 overflow-hidden flex items-center justify-center text-white font-black text-xs shadow-md group-hover:border-red-400 transition-colors">
+                  <div className="w-8 h-8 rounded-full bg-[#151A24] border border-white/[0.12] overflow-hidden flex items-center justify-center text-slate-200 font-semibold text-xs group-hover:border-white/30 transition-colors">
                     {currentUser.avatar ? (
-                      <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
+                      <img src={currentUser.avatar} alt={currentUser.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                     ) : (
                       currentUser.name.charAt(0).toUpperCase()
                     )}
                   </div>
                   <div className="hidden lg:block text-left">
-                    <p className="text-xs font-black text-white leading-tight group-hover:text-red-400 transition-colors">{currentUser.name}</p>
-                    <p className="text-[9px] text-red-400 font-bold uppercase tracking-wider">{currentUser.role}</p>
+                    <p className="text-xs font-semibold text-slate-100 leading-tight group-hover:text-sky-300 transition-colors whitespace-nowrap">
+                      {currentUser.name.trim().split(/\s+/).map(p => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ')}
+                    </p>
+                    <p className="text-[11px] text-slate-500 font-medium leading-tight">
+                      {currentUser.role === UserRole.MASTER ? 'Master' : currentUser.role === UserRole.ADMIN ? 'Administrador' : 'Técnico'}
+                    </p>
                   </div>
                 </button>
               </div>
           </header>
 
-          <main className={`flex-1 overflow-y-auto pt-20 md:pt-0 transition-all duration-300 relative bg-[#07090D]`}>
+          <main className={`flex-1 overflow-y-auto pt-20 md:pt-0 transition-all duration-300 relative bg-[#090B10]`}>
             {/* BOTÃO DE VOLTAR NO TOPO DO CONTEÚDO MOBILE */}
             {(activeTab !== 'dashboard' || isMobileSummaryDetail) && (
               <div className="md:hidden px-4 pt-3 pb-1">

@@ -11,11 +11,13 @@ import {
 } from 'lucide-react';
 import { 
   Service, ServiceStatus, ServiceType, Company, 
-  User, UserRole, CancelledBy, Tracker, TrackerStatus
+  User, UserRole, CancelledBy, Tracker, TrackerStatus,
+  Reimbursement, ReimbursementStatus, ReimbursementType
 } from '../types';
 
 interface ServicesProps {
   services: Service[];
+  reimbursements?: Reimbursement[];
   currentUser: User;
   users: User[];
   onSaveService: (service: Service) => Promise<void>;
@@ -39,8 +41,18 @@ const TRACKER_MODELS = [
   "TR05"
 ];
 
+const formatPersonName = (name: string) => {
+  if (!name) return '';
+  return name
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+};
+
 const Services: React.FC<ServicesProps> = ({ 
-  services, currentUser, users, onSaveService, onDeleteService, 
+  services, reimbursements = [], currentUser, users, onSaveService, onDeleteService, 
   viewingTechnicianId, onClearFilter, onFilterByTech, trackers = []
 }) => {
   const [showForm, setShowForm] = useState(false);
@@ -76,7 +88,7 @@ const Services: React.FC<ServicesProps> = ({
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
   const months = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-  // Estatísticas do mês para os botões de filtro e destaque da conferente
+  // Estatísticas completas do mês (usadas nos filtros e no Resumo do Técnico selecionado)
   const monthlyStats = useMemo(() => {
     const monthServices = services.filter(s => {
       const sDate = new Date(s.date + 'T12:00:00');
@@ -85,14 +97,44 @@ const Services: React.FC<ServicesProps> = ({
     const realized = monthServices.filter(s => s.status === ServiceStatus.REALIZADO).length;
     const improductive = monthServices.filter(s => s.status === ServiceStatus.IMPRODUTIVO).length;
     const cancelled = monthServices.filter(s => s.status === ServiceStatus.CANCELADO).length;
+
+    const grossRevenue = monthServices
+      .filter(s => s.status === ServiceStatus.REALIZADO || s.status === ServiceStatus.IMPRODUTIVO)
+      .reduce((acc, s) => acc + (s.value || 0), 0);
+
+    const techPenalties = monthServices
+      .filter(s => s.status === ServiceStatus.CANCELADO && s.cancelledBy === CancelledBy.TECNICO)
+      .length * 50;
+
+    const isAdminUser = currentUser.role === UserRole.MASTER || currentUser.role === UserRole.ADMIN;
+    const relevantReimbursements = !isAdminUser
+      ? reimbursements.filter(r => r.technicianId === currentUser.id)
+      : viewingTechnicianId
+      ? reimbursements.filter(r => r.technicianId === viewingTechnicianId)
+      : reimbursements;
+
+    const pendingReimbursementValue = relevantReimbursements
+      .filter(r => {
+        const rDate = new Date(r.date + 'T12:00:00');
+        const isCurrentMonth = rDate.getMonth() === selectedMonth && rDate.getFullYear() === selectedYear;
+        const isPending = r.status === ReimbursementStatus.PENDENTE || r.status === ReimbursementStatus.AGUARDANDO_CONFIRMACAO || r.status === ReimbursementStatus.APROVADO;
+        return isCurrentMonth && isPending;
+      })
+      .reduce((acc, r) => {
+        const val = r.type === ReimbursementType.MANUTENCAO_VEICULO ? r.value / 2 : r.value;
+        return acc + val;
+      }, 0);
+
     return {
       total: monthServices.length,
       realized,
       improductive,
       realizedWithImproductive: realized + improductive,
-      cancelled
+      cancelled,
+      revenue: grossRevenue - techPenalties,
+      pendingReimbursementValue
     };
-  }, [services, selectedMonth, selectedYear]);
+  }, [services, reimbursements, currentUser, viewingTechnicianId, selectedMonth, selectedYear]);
 
   // Funções de navegação do mês
   const handlePrevMonth = () => {
@@ -324,92 +366,185 @@ const Services: React.FC<ServicesProps> = ({
   // Renderização condicional dos campos de retirada
   const shouldShowRemovalFields = formData.type === ServiceType.RETIRADA || (formData.type === ServiceType.MANUTENCAO && formData.hasExchange);
 
+  const techniciansList = useMemo(
+    () => users.filter(u => u.role === UserRole.TECHNICIAN),
+    [users]
+  );
+
+  const selectedTechnician = useMemo(
+    () => (viewingTechnicianId ? users.find(u => u.id === viewingTechnicianId) || null : null),
+    [users, viewingTechnicianId]
+  );
+
   return (
-    <div className="flex h-full animate-in fade-in duration-500 overflow-hidden">
+    <div className="flex h-full animate-in fade-in duration-300 overflow-hidden bg-[#F6F8FB] font-['Plus_Jakarta_Sans',sans-serif]">
       {isAdmin && (
-        <aside className="hidden lg:flex w-56 bg-white border-r border-slate-100 p-6 flex-col space-y-6 overflow-y-auto print:hidden">
-          <h2 className="text-lg font-black text-slate-800 uppercase tracking-tight flex items-center">
-            <UsersIcon className="mr-2 text-[#00AEEF]" size={20} /> Equipe
-          </h2>
-          <button onClick={onClearFilter} className={`w-full flex items-center justify-between p-3 rounded-2xl border transition-all font-bold ${!viewingTechnicianId ? 'bg-[#0A192F] text-white shadow-lg' : 'bg-white border-slate-100 text-slate-600'}`}>
-            <span className="text-xs">Todos</span>
-            {!viewingTechnicianId && <ArrowRight size={14} />}
+        <aside className="hidden lg:flex w-44 xl:w-48 shrink-0 bg-white border-r border-slate-200/80 px-3 py-4 flex-col overflow-y-auto print:hidden">
+          <div className="flex items-center justify-between px-2 mb-3">
+            <div className="flex items-center gap-2">
+              <UsersIcon className="text-[#00AEEF]" size={15} />
+              <h2 className="text-[13px] font-bold text-slate-900 tracking-tight">Equipe</h2>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+              {techniciansList.length}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClearFilter}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-[12.5px] font-semibold transition-all duration-150 cursor-pointer ${
+              !viewingTechnicianId
+                ? 'bg-[#0A192F] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+            }`}
+          >
+            <span className="truncate">Todos</span>
+            {!viewingTechnicianId && <ArrowRight size={13} className="text-[#00AEEF] shrink-0" />}
           </button>
-          <div className="h-px bg-slate-100 my-1"></div>
-          {users.filter(u => u.role === UserRole.TECHNICIAN).map(tech => (
-            <button key={tech.id} onClick={() => onFilterByTech(tech.id)} className={`w-full flex items-center space-x-3 p-3 rounded-2xl border transition-all ${viewingTechnicianId === tech.id ? 'bg-[#0A192F] text-white shadow-lg' : 'bg-white border-slate-100 text-slate-600 hover:bg-slate-50'}`}>
-              <div className="w-6 h-6 rounded-lg bg-blue-50 text-[#00AEEF] flex items-center justify-center font-black text-[10px]">{tech.name.charAt(0)}</div>
-              <p className="font-black text-[10px] uppercase truncate">{tech.name}</p>
-            </button>
-          ))}
+
+          <div className="my-2.5 border-t border-slate-100"></div>
+
+          <div className="space-y-1">
+            {techniciansList.map(tech => {
+              const isSelected = viewingTechnicianId === tech.id;
+              return (
+                <button
+                  key={tech.id}
+                  type="button"
+                  onClick={() => onFilterByTech(tech.id)}
+                  title={formatPersonName(tech.name)}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all duration-150 text-left cursor-pointer group ${
+                    isSelected
+                      ? 'bg-[#0A192F] text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-950'
+                  }`}
+                >
+                  <div
+                    className={`w-7 h-7 rounded-full shrink-0 overflow-hidden flex items-center justify-center text-[11px] font-bold transition-colors ${
+                      isSelected
+                        ? 'bg-[#00AEEF]/20 text-[#38BDF8] ring-1 ring-[#00AEEF]/40'
+                        : 'bg-slate-100 text-slate-600 group-hover:bg-sky-50 group-hover:text-[#00AEEF]'
+                    }`}
+                  >
+                    {tech.avatar ? (
+                      <img src={tech.avatar} alt={tech.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      tech.name.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <span className="text-[12.5px] font-semibold tracking-[-0.01em] truncate leading-tight">
+                    {formatPersonName(tech.name)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </aside>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 md:space-y-6 print:p-0 bg-slate-50/30">
-        <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 print:hidden">
+      <div className="flex-1 min-w-0 overflow-y-auto p-3 md:p-5 space-y-4 print:p-0 bg-[#F6F8FB]">
+        <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-3 print:hidden">
           <div>
-            <h1 className="text-xl md:text-2xl font-black text-slate-800 uppercase tracking-tight">Serviços</h1>
-            <p className="text-slate-500 font-medium text-xs">Relatório Detalhado</p>
+            <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">Serviços</h1>
+            <p className="text-slate-500 font-medium text-xs">
+              {selectedTechnician
+                ? `Relatório de ${formatPersonName(selectedTechnician.name)}`
+                : 'Relatório Detalhado'}
+            </p>
           </div>
-          <div className="flex flex-col md:flex-row md:items-center gap-3">
-             <div className="flex items-center justify-between space-x-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
-                <button onClick={handlePrevMonth} className="p-1.5 hover:bg-slate-100 rounded-xl transition-colors group">
-                  <ChevronLeft size={18} className="text-[#00AEEF] group-active:scale-90 transition-transform" />
+          <div className="flex flex-wrap items-center gap-2.5">
+             <div className="flex items-center justify-between space-x-1.5 bg-white p-1 rounded-xl border border-slate-200/90 shadow-xs">
+                <button type="button" onClick={handlePrevMonth} className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors group cursor-pointer">
+                  <ChevronLeft size={16} className="text-[#00AEEF] group-active:scale-90 transition-transform" />
                 </button>
-                <div className="px-2 text-center min-w-[100px] font-black uppercase text-[10px] text-slate-800">{months[selectedMonth]} {selectedYear}</div>
-                <button onClick={handleNextMonth} className="p-1.5 hover:bg-slate-100 rounded-xl transition-colors group">
-                  <ChevronRight size={18} className="text-[#00AEEF] group-active:scale-90 transition-transform" />
+                <div className="px-2 text-center min-w-[110px] font-bold uppercase text-[11px] text-slate-800 tracking-wide">{months[selectedMonth]} {selectedYear}</div>
+                <button type="button" onClick={handleNextMonth} className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors group cursor-pointer">
+                  <ChevronRight size={16} className="text-[#00AEEF] group-active:scale-90 transition-transform" />
                 </button>
              </div>
 
              <div className="flex gap-2">
-                <button onClick={() => window.print()} className="flex items-center space-x-2 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-2xl text-[10px] font-black uppercase hover:bg-slate-50 transition-all">
-                  <FileText size={16} className="text-[#00AEEF]" /> <span className="hidden lg:inline">PDF</span>
+                <button type="button" onClick={() => window.print()} className="flex items-center space-x-1.5 px-3 py-2 bg-white border border-slate-200/90 text-slate-700 rounded-xl text-[11px] font-bold hover:bg-slate-50 transition-all cursor-pointer">
+                  <FileText size={15} className="text-[#00AEEF]" /> <span className="hidden lg:inline">PDF</span>
                 </button>
-                <button onClick={handleExportExcel} className="flex items-center space-x-2 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-2xl text-[10px] font-black uppercase hover:bg-slate-50 transition-all">
-                  <TableIcon size={16} className="text-emerald-500" /> <span className="hidden lg:inline">Excel</span>
+                <button type="button" onClick={handleExportExcel} className="flex items-center space-x-1.5 px-3 py-2 bg-white border border-slate-200/90 text-slate-700 rounded-xl text-[11px] font-bold hover:bg-slate-50 transition-all cursor-pointer">
+                  <TableIcon size={15} className="text-emerald-600" /> <span className="hidden lg:inline">Excel</span>
                 </button>
                 {canEdit && (
-                  <button onClick={() => { setEditingService(null); setFormData(initialFormState); setShowForm(true); }} className="px-4 py-2.5 bg-[#0A192F] text-white rounded-xl text-[10px] font-black uppercase shadow-xl shadow-blue-900/10 active:scale-95 transition-all">
-                    <Plus size={16} className="inline mr-1 text-[#00AEEF]" /> <span className="hidden lg:inline">Novo</span>
+                  <button type="button" onClick={() => { setEditingService(null); setFormData(initialFormState); setShowForm(true); }} className="px-3.5 py-2 bg-[#0A192F] text-white rounded-xl text-[11px] font-bold shadow-sm hover:bg-[#142642] active:scale-95 transition-all cursor-pointer">
+                    <Plus size={15} className="inline mr-1 text-[#00AEEF]" /> <span className="hidden lg:inline">Novo</span>
                   </button>
                 )}
              </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 print:hidden">
-          <div className="relative">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
-            <input type="text" placeholder="Buscar por cliente, placa ou bairro..." className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-2xl outline-none font-bold text-slate-700 shadow-sm text-xs" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+        {/* Seletor compacto de técnicos para telas menores que lg (Mobile/Tablet Admin) */}
+        {isAdmin && techniciansList.length > 0 && (
+          <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1 print:hidden">
+            <button
+              type="button"
+              onClick={onClearFilter}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                !viewingTechnicianId
+                  ? 'bg-[#0A192F] text-white'
+                  : 'bg-white text-slate-600 border border-slate-200'
+              }`}
+            >
+              Todos
+            </button>
+            {techniciansList.map(tech => (
+              <button
+                key={tech.id}
+                type="button"
+                onClick={() => onFilterByTech(tech.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  viewingTechnicianId === tech.id
+                    ? 'bg-[#0A192F] text-white'
+                    : 'bg-white text-slate-600 border border-slate-200'
+                }`}
+              >
+                {formatPersonName(tech.name)}
+              </button>
+            ))}
           </div>
-          <div className="flex p-1 bg-white border border-slate-200 rounded-2xl space-x-1 shadow-sm">
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 print:hidden">
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+            <input type="text" placeholder="Buscar por cliente, placa ou bairro..." className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200/90 rounded-xl outline-none focus:border-[#00AEEF] font-medium text-slate-800 shadow-xs text-xs placeholder:text-slate-400 transition-colors" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+          </div>
+          <div className="flex p-1 bg-white border border-slate-200/90 rounded-xl space-x-1 shadow-xs">
               <button 
+                type="button"
                 onClick={() => setActiveFilter('realized')} 
-                className={`flex-1 py-2 px-2 rounded-xl text-[10px] font-black uppercase transition-all flex items-center justify-center gap-1.5 ${
-                  activeFilter === 'realized' ? 'bg-emerald-500 text-white shadow-md' : 'text-slate-500 hover:text-slate-800'
+                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeFilter === 'realized' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
                 <span>Realizados</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                  activeFilter === 'realized' ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
+                <span className={`tabular-nums text-[10px] font-bold ${
+                  activeFilter === 'realized' ? 'text-emerald-100' : 'text-slate-400'
                 }`}>
                   {monthlyStats.realizedWithImproductive}
                 </span>
               </button>
 
               <button 
+                type="button"
                 onClick={() => setActiveFilter('improductive')} 
-                className={`flex-1 py-2 px-2 rounded-xl text-[10px] font-black uppercase transition-all flex items-center justify-center gap-1.5 ${
-                  activeFilter === 'improductive' ? 'bg-amber-500 text-slate-950 font-black shadow-md ring-2 ring-amber-400' : 'text-amber-800 bg-amber-50/50 hover:bg-amber-100'
+                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeFilter === 'improductive' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'text-amber-700 hover:bg-amber-50'
                 }`}
-                title="Filtrar apenas serviços improdutivos para conferência"
+                title="Filtrar apenas serviços improdutivos"
               >
                 <AlertTriangle size={12} className={activeFilter === 'improductive' ? 'text-slate-950' : 'text-amber-600'} />
                 <span>Improdutivos</span>
                 {monthlyStats.improductive > 0 && (
-                  <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                    activeFilter === 'improductive' ? 'bg-slate-950 text-amber-400' : 'bg-amber-200 text-amber-900'
+                  <span className={`tabular-nums text-[10px] font-bold ${
+                    activeFilter === 'improductive' ? 'text-slate-900' : 'text-amber-700'
                   }`}>
                     {monthlyStats.improductive}
                   </span>
@@ -417,14 +552,15 @@ const Services: React.FC<ServicesProps> = ({
               </button>
 
               <button 
+                type="button"
                 onClick={() => setActiveFilter('cancelled')} 
-                className={`flex-1 py-2 px-2 rounded-xl text-[10px] font-black uppercase transition-all flex items-center justify-center gap-1.5 ${
-                  activeFilter === 'cancelled' ? 'bg-rose-500 text-white shadow-md' : 'text-slate-500 hover:text-slate-800'
+                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  activeFilter === 'cancelled' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                 }`}
               >
                 <span>Cancelados</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                  activeFilter === 'cancelled' ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
+                <span className={`tabular-nums text-[10px] font-bold ${
+                  activeFilter === 'cancelled' ? 'text-rose-100' : 'text-slate-400'
                 }`}>
                   {monthlyStats.cancelled}
                 </span>
@@ -432,53 +568,109 @@ const Services: React.FC<ServicesProps> = ({
           </div>
         </div>
 
-        {/* Banner de Destaque da Conferente para Serviços Improdutivos */}
-        {monthlyStats.improductive > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 px-4 bg-amber-50 border-2 border-amber-300/80 rounded-2xl text-amber-900 shadow-sm print:hidden animate-in fade-in">
-            <div className="flex items-center space-x-3">
-              <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black shadow-sm flex-shrink-0">
-                <AlertTriangle size={18} />
-              </div>
-              <div>
-                <p className="text-xs font-black uppercase tracking-wider text-amber-950 flex items-center gap-2">
-                  <span>Atenção Conferente</span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-black">
-                    {monthlyStats.improductive} serviço{monthlyStats.improductive > 1 ? 's' : ''} improdutivo{monthlyStats.improductive > 1 ? 's' : ''} no mês
-                  </span>
-                </p>
-                <p className="text-[11px] text-amber-800 font-semibold">
-                  Identificados com fundo e tarja amarela na tabela abaixo para validação e pagamento do técnico.
-                </p>
+        {/* Painel Clean de Resumo Mensal do Técnico Selecionado (ou Equipe Completa) */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] print:border-slate-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {selectedTechnician ? (
+                <div className="w-7 h-7 rounded-full bg-[#0A192F] text-white flex items-center justify-center text-[11px] font-bold overflow-hidden shrink-0">
+                  {selectedTechnician.avatar ? (
+                    <img src={selectedTechnician.avatar} alt={selectedTechnician.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    selectedTechnician.name.charAt(0).toUpperCase()
+                  )}
+                </div>
+              ) : (
+                <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                  <UsersIcon size={14} />
+                </div>
+              )}
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs">
+                <span className="font-bold text-slate-900">
+                  {selectedTechnician
+                    ? formatPersonName(selectedTechnician.name)
+                    : isAdmin
+                    ? 'Resumo Geral da Equipe'
+                    : formatPersonName(currentUser.name)}
+                </span>
+                <span className="text-slate-300" aria-hidden="true">·</span>
+                <span className="text-slate-500 font-medium">
+                  Resumo de {months[selectedMonth]} {selectedYear}
+                </span>
               </div>
             </div>
-            {activeFilter !== 'improductive' && (
+
+            {isAdmin && selectedTechnician && (
               <button
                 type="button"
-                onClick={() => setActiveFilter('improductive')}
-                className="self-start sm:self-auto px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm flex items-center space-x-1 cursor-pointer whitespace-nowrap"
+                onClick={onClearFilter}
+                className="text-[11px] font-semibold text-slate-500 hover:text-[#0A192F] transition-colors cursor-pointer print:hidden"
               >
-                <AlertTriangle size={12} />
-                <span>Ver Apenas Improdutivos</span>
+                Mostrar todos os técnicos
               </button>
             )}
           </div>
-        )}
 
-        <div className="bg-white rounded-[2rem] shadow-sm border border-slate-100 overflow-hidden print:border-slate-300">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-3 sm:divide-x sm:divide-slate-100">
+            <div className="pr-3">
+              <p className="text-[11px] font-medium text-slate-500">Total de Serviços</p>
+              <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5 leading-tight">
+                {monthlyStats.total}
+              </p>
+            </div>
+
+            <div className="sm:px-4">
+              <p className="text-[11px] font-medium text-slate-500">Realizados</p>
+              <div className="flex items-baseline gap-1.5 mt-0.5">
+                <p className="text-lg font-extrabold text-emerald-600 tabular-nums leading-tight">
+                  {monthlyStats.realized}
+                </p>
+                {monthlyStats.improductive > 0 && (
+                  <span className="text-[11px] font-semibold text-amber-600 tabular-nums">
+                    +{monthlyStats.improductive} improd.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="pr-3 sm:px-4">
+              <p className="text-[11px] font-medium text-slate-500">Cancelados</p>
+              <p className="text-lg font-extrabold text-rose-600 tabular-nums mt-0.5 leading-tight">
+                {monthlyStats.cancelled}
+              </p>
+            </div>
+
+            <div className="sm:px-4">
+              <p className="text-[11px] font-medium text-slate-500">Reembolso a Receber</p>
+              <p className="text-lg font-extrabold text-amber-600 tabular-nums mt-0.5 leading-tight">
+                R$ {monthlyStats.pendingReimbursementValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
+            </div>
+
+            <div className="col-span-2 sm:col-span-1 lg:pl-4">
+              <p className="text-[11px] font-medium text-slate-500">Faturamento Líquido</p>
+              <p className="text-lg font-extrabold text-[#0A192F] tabular-nums mt-0.5 leading-tight">
+                R$ {monthlyStats.revenue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] border border-slate-200/80 overflow-hidden print:border-slate-300">
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead className="bg-slate-50/80 text-[9px] font-black uppercase text-slate-400 border-b border-slate-100">
+              <thead className="bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
                 <tr>
-                  <th className="px-3 py-3 whitespace-nowrap">Data</th>
-                  <th className="px-3 py-3 text-center whitespace-nowrap">Status</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Cliente</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Bairro</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">Data</th>
+                  <th className="px-2 py-3 text-center whitespace-nowrap">Status</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">Cliente</th>
+                  <th className="px-2 py-3 whitespace-nowrap">Bairro</th>
                   <th className="px-2 py-3 text-center whitespace-nowrap">Tipo</th>
                   <th className="px-2 py-3 text-center whitespace-nowrap">Empresa</th>
-                  <th className="px-3 py-3 text-center whitespace-nowrap">Veículo</th>
-                  <th className="px-3 py-3 text-center whitespace-nowrap">Placa</th>
-                  <th className="px-3 py-3 whitespace-nowrap text-right">Valor</th>
-                  <th className="px-3 py-3 print:hidden text-center whitespace-nowrap">Ações</th>
+                  <th className="px-2 py-3 text-center whitespace-nowrap">Veículo</th>
+                  <th className="px-2 py-3 text-center whitespace-nowrap">Placa</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap text-right">Valor</th>
+                  <th className="px-2 py-3 print:hidden text-center whitespace-nowrap">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -539,13 +731,13 @@ const Services: React.FC<ServicesProps> = ({
                                         : 'hover:bg-slate-50/80 border-l-transparent'
                                     }`}
                                   >
-                                      <td className="px-3 py-2 text-[10px] font-bold text-slate-400 whitespace-nowrap">{new Date(s.date + 'T12:00:00').toLocaleDateString('pt-BR')}</td>
+                                      <td className="px-2.5 py-2 text-[10px] font-semibold text-slate-400 whitespace-nowrap tabular-nums">{new Date(s.date + 'T12:00:00').toLocaleDateString('pt-BR')}</td>
                                       
                                       {/* Coluna de Status com Super Destaque para Improdutivo */}
-                                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                                      <td className="px-2 py-2 text-center whitespace-nowrap">
                                         {isImproductive ? (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[9px] font-black uppercase bg-amber-500 text-slate-950 border border-amber-600 shadow-sm animate-pulse tracking-wider">
-                                            <AlertTriangle size={11} className="text-slate-950 flex-shrink-0" />
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black uppercase bg-amber-500 text-slate-950 border border-amber-600 shadow-xs tracking-wider">
+                                            <AlertTriangle size={10} className="text-slate-950 flex-shrink-0" />
                                             IMPRODUTIVO
                                           </span>
                                         ) : isCancelled ? (
@@ -559,7 +751,7 @@ const Services: React.FC<ServicesProps> = ({
                                         )}
                                       </td>
 
-                                      <td className="px-3 py-2 text-[10px] uppercase max-w-[230px]" title={s.customerName}>
+                                      <td className="px-2.5 py-2 text-[10px] uppercase max-w-[210px]" title={s.customerName}>
                                         {isFirst && hasMultiple ? (
                                           <button
                                             type="button"
@@ -622,10 +814,10 @@ const Services: React.FC<ServicesProps> = ({
                                         )}
                                       </td>
 
-                                      <td className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase max-w-[100px] truncate" title={s.neighborhood}>
+                                      <td className="px-2 py-2 text-[10px] font-bold text-slate-500 uppercase max-w-[95px] truncate" title={s.neighborhood}>
                                           <div className="flex items-center">
-                                              <MapPin size={10} className="text-slate-300 mr-1" />
-                                              {s.neighborhood}
+                                              <MapPin size={10} className="text-slate-300 mr-1 shrink-0" />
+                                              <span className="truncate">{s.neighborhood}</span>
                                           </div>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap">
@@ -638,19 +830,19 @@ const Services: React.FC<ServicesProps> = ({
                                               {s.company.substring(0, 10)}
                                           </span>
                                       </td>
-                                      <td className="px-3 py-2 text-center whitespace-nowrap max-w-[250px] truncate" title={s.vehicle}>
+                                      <td className="px-2 py-2 text-center whitespace-nowrap max-w-[130px] truncate" title={s.vehicle}>
                                           <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded max-w-full truncate">
                                               {s.vehicle || '-'}
                                           </span>
                                       </td>
-                                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                                      <td className="px-2 py-2 text-center whitespace-nowrap">
                                           {/* PLACA COM ESTILO PERSONALIZADO: Fundo Cinza Médio, Letra Preta, Borda */}
-                                          <span className="inline-block px-2 py-0.5 bg-[#cbd5e1] text-black border border-[#94a3b8] rounded text-[10px] font-black uppercase tracking-widest shadow-sm min-w-[70px]">
+                                          <span className="inline-block px-2 py-0.5 bg-[#cbd5e1] text-black border border-[#94a3b8] rounded text-[10px] font-black uppercase tracking-wider shadow-xs min-w-[66px] tabular-nums">
                                               {s.plate}
                                           </span>
                                       </td>
 
-                                      <td className="px-3 py-2 whitespace-nowrap text-right">
+                                      <td className="px-2.5 py-2 whitespace-nowrap text-right tabular-nums">
                                           {isImproductive ? (
                                             <div>
                                               <span className="inline-block px-2 py-0.5 rounded bg-amber-200/90 border border-amber-400 text-[11px] font-black text-amber-950 shadow-xs">
@@ -672,7 +864,7 @@ const Services: React.FC<ServicesProps> = ({
                                           )}
                                       </td>
 
-                                      <td className="px-3 py-2 print:hidden whitespace-nowrap">
+                                      <td className="px-2 py-2 print:hidden whitespace-nowrap">
                                           <div className="flex items-center justify-center space-x-1">
                                           {s.status === ServiceStatus.CANCELADO && (
                                             <button 
