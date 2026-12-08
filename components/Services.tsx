@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   Plus, Search, FileText, Trash2, Edit, X, Save, 
   MessageSquare, Table as TableIcon,
@@ -7,7 +7,7 @@ import {
   Users as UsersIcon, Check, XCircle, ChevronLeft, ChevronRight, ChevronDown,
   MapPin, CalendarDays, Car, Barcode, Box, DollarSign,
   ScanBarcode, Cpu, RefreshCw, LogOut as LogOutIcon, ArrowDown,
-  AlertTriangle
+  AlertTriangle, ZoomIn, ZoomOut, Maximize2, RotateCcw
 } from 'lucide-react';
 import { 
   Service, ServiceStatus, ServiceType, Company, 
@@ -82,6 +82,122 @@ const Services: React.FC<ServicesProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'realized' | 'improductive' | 'cancelled'>('realized');
   const [isSaving, setIsSaving] = useState(false);
+
+  // Controle de Zoom com Pinça (2 dedos) e Botões na Tabela de Serviços
+  const [tableZoom, setTableZoom] = useState(1);
+  const [tableDims, setTableDims] = useState({ naturalWidth: 0, naturalHeight: 0, viewportWidth: 0 });
+  const tableViewportRef = useRef<HTMLDivElement>(null);
+  const tableContentRef = useRef<HTMLDivElement>(null);
+  const tableZoomRef = useRef(1);
+  const pinchStateRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
+    active: false,
+    startDist: 0,
+    startZoom: 1,
+  });
+
+  useEffect(() => {
+    tableZoomRef.current = tableZoom;
+  }, [tableZoom]);
+
+  const fitScale = useMemo(() => {
+    if (tableDims.naturalWidth > 0 && tableDims.viewportWidth > 0 && tableDims.naturalWidth > tableDims.viewportWidth) {
+      return Math.max(0.28, Math.min(1, Number((tableDims.viewportWidth / tableDims.naturalWidth).toFixed(2))));
+    }
+    return 1;
+  }, [tableDims.naturalWidth, tableDims.viewportWidth]);
+
+  const minZoom = Math.min(0.35, fitScale);
+  const maxZoom = 1.5;
+
+  useEffect(() => {
+    const viewport = tableViewportRef.current;
+    const content = tableContentRef.current;
+    if (!viewport || !content) return;
+
+    const measure = () => {
+      const tableEl = content.querySelector('table');
+      const naturalWidth = tableEl ? tableEl.scrollWidth : content.scrollWidth;
+      const naturalHeight = tableEl ? tableEl.offsetHeight : content.offsetHeight;
+      const viewportWidth = viewport.clientWidth;
+      setTableDims((prev) =>
+        prev.naturalWidth === naturalWidth &&
+        prev.naturalHeight === naturalHeight &&
+        prev.viewportWidth === viewportWidth
+          ? prev
+          : { naturalWidth, naturalHeight, viewportWidth }
+      );
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(content);
+    const tableEl = content.querySelector('table');
+    if (tableEl) observer.observe(tableEl);
+
+    return () => observer.disconnect();
+  }, [services, expandedCustomerGroups, activeFilter, searchTerm]);
+
+  useEffect(() => {
+    const viewport = tableViewportRef.current;
+    if (!viewport) return;
+
+    const getDistance = (touches: TouchList) => {
+      const dx = touches[0].clientX - touches[1].clientX;
+      const dy = touches[0].clientY - touches[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        pinchStateRef.current = {
+          active: true,
+          startDist: getDistance(e.touches),
+          startZoom: tableZoomRef.current,
+        };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStateRef.current.active && pinchStateRef.current.startDist > 0) {
+        e.preventDefault();
+        const currentDist = getDistance(e.touches);
+        const ratio = currentDist / pinchStateRef.current.startDist;
+        const nextZoom = Math.max(minZoom, Math.min(maxZoom, Number((pinchStateRef.current.startZoom * ratio).toFixed(3))));
+        setTableZoom(nextZoom);
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStateRef.current.active = false;
+      }
+    };
+
+    viewport.addEventListener('touchstart', handleTouchStart, { passive: true });
+    viewport.addEventListener('touchmove', handleTouchMove, { passive: false });
+    viewport.addEventListener('touchend', handleTouchEnd, { passive: true });
+    viewport.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+    return () => {
+      viewport.removeEventListener('touchstart', handleTouchStart);
+      viewport.removeEventListener('touchmove', handleTouchMove);
+      viewport.removeEventListener('touchend', handleTouchEnd);
+      viewport.removeEventListener('touchcancel', handleTouchEnd);
+    };
+  }, [minZoom]);
+
+  const handleZoomOut = () => setTableZoom((z) => Math.max(minZoom, Number((z - 0.1).toFixed(2))));
+  const handleZoomIn = () => setTableZoom((z) => Math.min(maxZoom, Number((z + 0.1).toFixed(2))));
+  const handleToggleFitZoom = () => {
+    if (Math.abs(tableZoom - 1) > 0.02) {
+      setTableZoom(1);
+    } else if (fitScale < 1) {
+      setTableZoom(fitScale);
+    } else {
+      setTableZoom(0.75);
+    }
+  };
   
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
@@ -657,8 +773,94 @@ const Services: React.FC<ServicesProps> = ({
         </div>
 
         <div className="bg-white rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] border border-slate-200/80 overflow-hidden print:border-slate-300">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
+          {/* Barra de Zoom (Pinça com 2 dedos + Ajuste rápido) */}
+          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/70 border-b border-slate-100 print:hidden">
+            <span className="text-[11px] font-medium text-slate-500 truncate">
+              <span className="lg:hidden">Use 2 dedos na lista para dar zoom</span>
+              <span className="hidden lg:inline">Visualização da lista</span>
+            </span>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={tableZoom <= minZoom + 0.01}
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200/70 disabled:opacity-35 transition-colors cursor-pointer"
+                title="Diminuir zoom"
+                aria-label="Diminuir zoom"
+              >
+                <ZoomOut size={14} />
+              </button>
+
+              <span className="min-w-[42px] text-center text-[11px] font-bold text-slate-700 tabular-nums">
+                {Math.round(tableZoom * 100)}%
+              </span>
+
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={tableZoom >= maxZoom - 0.01}
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200/70 disabled:opacity-35 transition-colors cursor-pointer"
+                title="Aumentar zoom"
+                aria-label="Aumentar zoom"
+              >
+                <ZoomIn size={14} />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleFitZoom}
+                className={`ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  Math.abs(tableZoom - 1) > 0.02
+                    ? 'bg-[#0A192F] text-white'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+                title={Math.abs(tableZoom - 1) > 0.02 ? 'Voltar ao tamanho normal (100%)' : 'Ajustar tabela inteira na tela'}
+              >
+                {Math.abs(tableZoom - 1) > 0.02 ? (
+                  <>
+                    <RotateCcw size={12} />
+                    <span>100%</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 size={12} />
+                    <span>Ver completa</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={tableViewportRef}
+            className="overflow-x-auto touch-pan-x touch-pan-y"
+          >
+            <div
+              className="print:!w-auto print:!h-auto"
+              style={
+                tableZoom !== 1 && tableDims.naturalWidth > 0 && tableDims.naturalHeight > 0
+                  ? {
+                      width: `${Math.ceil(tableDims.naturalWidth * tableZoom)}px`,
+                      height: `${Math.ceil(tableDims.naturalHeight * tableZoom)}px`,
+                      overflow: 'hidden',
+                    }
+                  : undefined
+              }
+            >
+              <div
+                ref={tableContentRef}
+                className="origin-top-left print:!transform-none print:!w-full"
+                style={
+                  tableZoom !== 1
+                    ? {
+                        transform: `scale(${tableZoom})`,
+                        width: tableDims.naturalWidth > 0 ? `${tableDims.naturalWidth}px` : 'max-content',
+                      }
+                    : undefined
+                }
+              >
+                <table className="w-full text-left">
               <thead className="bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
                 <tr>
                   <th className="px-2.5 py-3 whitespace-nowrap">Data</th>
@@ -934,7 +1136,9 @@ const Services: React.FC<ServicesProps> = ({
                   ))
                 )}
               </tbody>
-            </table>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </div>

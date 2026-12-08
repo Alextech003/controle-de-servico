@@ -37,6 +37,8 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
   const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isProcessingFile, setIsProcessingFile] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   
   // Estado para Admin/Master controlar qual técnico está vendo
   const [viewingTechId, setViewingTechId] = useState<string | null>(null);
@@ -182,19 +184,93 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
   }, [users, reimbursements, selectedMonth, selectedYear, isManager]);
 
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 1024 * 1024) {
-        alert("O arquivo é muito grande (Máx 1MB).");
-        if (fileInputRef.current) fileInputRef.current.value = '';
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData({ ...formData, receiptUrl: reader.result as string });
+  const compressReceiptImage = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const MAX_DIMENSION = 1600;
+          let { width, height } = img;
+
+          if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+            if (width >= height) {
+              height = Math.round((height * MAX_DIMENSION) / width);
+              width = MAX_DIMENSION;
+            } else {
+              width = Math.round((width * MAX_DIMENSION) / height);
+              height = MAX_DIMENSION;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas indisponível');
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          URL.revokeObjectURL(objectUrl);
+          resolve(compressedDataUrl);
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
       };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Não foi possível ler a imagem.'));
+      };
+      img.src = objectUrl;
+    });
+  };
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error('Erro ao ler o arquivo.'));
       reader.readAsDataURL(file);
+    });
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadError(null);
+
+    const isImage = file.type.startsWith('image/');
+    const maxBytes = isImage ? 15 * 1024 * 1024 : 10 * 1024 * 1024;
+    const maxLabel = isImage ? '15MB' : '10MB';
+
+    if (file.size > maxBytes) {
+      setUploadError(`O arquivo excede o limite de ${maxLabel}.`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    setIsProcessingFile(true);
+    try {
+      let dataUrl: string;
+      if (isImage) {
+        try {
+          dataUrl = await compressReceiptImage(file);
+        } catch {
+          dataUrl = await readFileAsDataUrl(file);
+        }
+      } else {
+        dataUrl = await readFileAsDataUrl(file);
+      }
+      setFormData(prev => ({ ...prev, receiptUrl: dataUrl }));
+    } catch {
+      setUploadError('Não foi possível carregar o comprovante. Tente novamente.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    } finally {
+      setIsProcessingFile(false);
     }
   };
 
@@ -213,6 +289,7 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
   };
 
   const openEdit = (r: Reimbursement) => {
+      setUploadError(null);
       setEditingReimbursement(r);
       setFormData(r);
       setShowForm(true);
@@ -699,23 +776,34 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
                     </div>
                     <div>
                         <label className="block text-xs font-black text-slate-500 uppercase mb-2 ml-1">Comprovante</label>
-                        <div onClick={() => fileInputRef.current?.click()} className="w-full py-4 bg-blue-50 border-2 border-dashed border-blue-200 rounded-2xl flex items-center justify-center cursor-pointer hover:bg-blue-100 transition-colors text-blue-600 font-bold text-sm">
-                            {formData.receiptUrl ? (
+                        <div
+                            onClick={() => !isProcessingFile && fileInputRef.current?.click()}
+                            className={`w-full py-4 px-3 bg-blue-50 border-2 border-dashed border-blue-200 rounded-2xl flex items-center justify-center transition-colors text-blue-600 font-bold text-sm text-center ${isProcessingFile ? 'opacity-70 cursor-wait' : 'cursor-pointer hover:bg-blue-100'}`}
+                        >
+                            {isProcessingFile ? (
+                                <span className="flex items-center"><Loader2 size={18} className="mr-2 animate-spin" /> Otimizando foto...</span>
+                            ) : formData.receiptUrl ? (
                                 isPdf(formData.receiptUrl) ? (
                                     <span className="flex items-center"><FileText size={18} className="mr-2" /> PDF Selecionado</span>
                                 ) : (
                                     <span className="flex items-center"><Receipt size={18} className="mr-2" /> Foto Selecionada</span>
                                 )
                             ) : (
-                                <span className="flex items-center"><Upload size={18} className="mr-2" /> Foto ou PDF (Máx 1MB)</span>
+                                <span className="flex items-center"><Upload size={18} className="mr-2 shrink-0" /> Foto (até 15MB) ou PDF (até 10MB)</span>
                             )}
                         </div>
+                        {uploadError && (
+                            <p className="mt-2 text-xs font-semibold text-rose-600 flex items-center gap-1.5">
+                                <AlertCircle size={14} className="shrink-0" />
+                                <span>{uploadError}</span>
+                            </p>
+                        )}
                         <input type="file" ref={fileInputRef} onChange={handleFileUpload} className="hidden" accept="image/*,application/pdf" />
                     </div>
                 </div>
 
                 <div className="pt-6 flex justify-end">
-                    <button onClick={handleSave} disabled={isSaving} className="px-12 py-4 bg-[#0A192F] text-white font-black uppercase text-xs tracking-widest rounded-2xl shadow-xl flex items-center justify-center space-x-2">
+                    <button onClick={handleSave} disabled={isSaving || isProcessingFile} className="px-12 py-4 bg-[#0A192F] text-white font-black uppercase text-xs tracking-widest rounded-2xl shadow-xl flex items-center justify-center space-x-2 disabled:opacity-60">
                         {isSaving ? <Loader2 className="animate-spin" size={20} /> : <Save size={20} className="text-[#00AEEF]" />}
                         <span>{isSaving ? 'Salvando...' : (editingReimbursement ? 'Salvar Edição' : 'Registrar')}</span>
                     </button>
