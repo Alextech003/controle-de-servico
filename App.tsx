@@ -543,7 +543,7 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#07090D] text-slate-100 font-sans selection:bg-red-600 selection:text-white">
+    <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-[#07090D] text-slate-100 font-sans selection:bg-red-600 selection:text-white">
       
       {/* ALERTA DE MODO DEMO */}
       {isDemoMode && (

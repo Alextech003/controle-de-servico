@@ -346,14 +346,20 @@ const Dashboard: React.FC<DashboardProps> = ({
     : `Operador · ${formatDisplayName(currentUser.name)}`;
 
   return (
-    <div className="p-4 md:p-7 lg:p-8 max-w-[1520px] mx-auto space-y-6 md:space-y-7 print:p-0">
+    <div
+      className={`p-4 md:p-7 lg:p-8 max-w-[1520px] mx-auto print:p-0 ${
+        !isMobileSummaryDetail
+          ? 'min-h-[calc(100vh-5rem)] supports-[height:100dvh]:min-h-[calc(100dvh-5rem)] md:min-h-0 flex flex-col md:block md:space-y-7'
+          : 'space-y-6 md:space-y-7'
+      }`}
+    >
 
       {/* ======================================================== */}
-      {/* CENÁRIO 1: TELA INICIAL MOBILE (5 QUADRADOS + MÊS)       */}
+      {/* CENÁRIO 1: TELA INICIAL MOBILE (PREENCHE 100% DA TELA)   */}
       {/* ======================================================== */}
       {!isMobileSummaryDetail && (
-        <div className="md:hidden space-y-4 print:hidden">
-          <div className="flex items-center justify-between px-0.5">
+        <div className="md:hidden flex-1 flex flex-col gap-3.5 pb-[env(safe-area-inset-bottom)] print:hidden">
+          <div className="flex items-center justify-between px-0.5 shrink-0">
             <div>
               <h1 className="text-xl font-semibold text-white tracking-tight">Início</h1>
               <p className="text-xs text-slate-400 mt-0.5">{subtitleText}</p>
@@ -362,7 +368,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               <button
                 type="button"
                 onClick={handleExportPDF}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#11151F] border border-white/[0.09] text-slate-200 rounded-xl text-xs font-medium active:scale-95 transition-transform"
+                className="flex items-center gap-1.5 px-3 py-2 bg-[#11151F] border border-white/[0.09] text-slate-200 rounded-xl text-xs font-medium active:scale-95 transition-transform"
               >
                 <FileText size={14} className="text-slate-400" />
                 <span>PDF</span>
@@ -370,62 +376,81 @@ const Dashboard: React.FC<DashboardProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 w-full">
+          <div className="flex-1 grid grid-cols-2 grid-rows-[1fr_0.82fr_1fr] gap-3.5 w-full min-h-[390px]">
             <button
               type="button"
               onClick={() => onNavigateTab && onNavigateTab('services')}
-              className="p-4 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-sky-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between h-28 cursor-pointer"
+              className="h-full min-h-[120px] p-4 sm:p-5 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-sky-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between cursor-pointer"
             >
               <div className="flex items-center justify-between w-full">
-                <div className="w-9 h-9 rounded-xl bg-sky-500/12 text-sky-400 flex items-center justify-center">
-                  <ClipboardList size={18} />
+                <div className="w-11 h-11 rounded-2xl bg-sky-500/12 text-sky-400 flex items-center justify-center">
+                  <ClipboardList size={21} />
                 </div>
-                <span className="text-xs font-semibold text-slate-300 tabular-nums">{stats.total}</span>
+                <span className="text-2xl font-semibold text-white tabular-nums">{stats.total}</span>
               </div>
               <div>
-                <span className="text-sm font-semibold text-white block">Serviços</span>
-                <span className="text-[11px] text-slate-400">Controle de O.S.</span>
+                <span className="text-[15px] font-semibold text-white block">Serviços</span>
+                <span className="text-xs text-slate-400 mt-0.5 block">Controle de O.S.</span>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigateTab && onNavigateTab('reimbursements')}
-              className="p-4 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-amber-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between h-28 cursor-pointer"
+              className="h-full min-h-[120px] p-4 sm:p-5 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-amber-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between cursor-pointer"
             >
               <div className="flex items-center justify-between w-full">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-amber-400 flex items-center justify-center">
-                  <Receipt size={18} />
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/12 text-amber-400 flex items-center justify-center">
+                  <Receipt size={21} />
                 </div>
-                <span className="text-xs font-medium text-amber-400">R$</span>
+                <span className="text-sm font-semibold text-amber-400 tabular-nums">
+                  R$ {formatCurrency(stats.pendingReimbursementValue)}
+                </span>
               </div>
               <div>
-                <span className="text-sm font-semibold text-white block">Reembolsos</span>
-                <span className="text-[11px] text-slate-400">Notas e despesas</span>
+                <span className="text-[15px] font-semibold text-white block">Reembolsos</span>
+                <span className="text-xs text-slate-400 mt-0.5 block">Notas e despesas</span>
               </div>
             </button>
 
-            <div className="col-span-2">
+            <div className="col-span-2 h-full">
               <button
                 type="button"
                 onClick={() => onOpenMobileSummaryDetail && onOpenMobileSummaryDetail()}
-                className="w-full p-4 rounded-2xl bg-gradient-to-br from-[#141D2D] to-[#0F141F] border border-sky-500/30 text-left active:scale-[0.99] transition-all flex items-center justify-between cursor-pointer"
+                className="w-full h-full min-h-[118px] p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#141D2D] to-[#0F141F] border border-sky-500/30 text-left active:scale-[0.99] transition-all flex flex-col justify-between cursor-pointer"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
-                    <TrendingUp size={20} />
+                <div className="flex items-center justify-between gap-3 w-full">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+                      <TrendingUp size={21} />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[15px] font-semibold text-white block truncate">Resumo do mês</span>
+                      <span className="text-xs text-slate-400 block truncate">Toque para ver indicadores</span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-sm font-semibold text-white block">Resumo do mês</span>
-                    <span className="text-xs text-slate-400">Toque para ver indicadores</span>
+
+                  <div className="text-right shrink-0">
+                    <span className="text-lg font-semibold text-white block tabular-nums whitespace-nowrap">
+                      R$ {formatCurrency(stats.revenue)}
+                    </span>
+                    <span className="text-[11px] text-emerald-400 font-medium">Líquido</span>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <span className="text-sm font-semibold text-white block tabular-nums">
-                    R$ {formatCurrency(stats.revenue)}
-                  </span>
-                  <span className="text-[11px] text-emerald-400 font-medium">Líquido</span>
+                <div className="grid grid-cols-3 gap-2 pt-3 mt-3 border-t border-white/[0.07] w-full">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Realizados</span>
+                    <span className="text-sm font-semibold text-emerald-400 tabular-nums">{stats.realized}</span>
+                  </div>
+                  <div className="text-center">
+                    <span className="text-[10px] text-slate-400 block">Cancelados</span>
+                    <span className="text-sm font-semibold text-rose-400 tabular-nums">{stats.cancelled}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-400 block">Aproveit.</span>
+                    <span className="text-sm font-semibold text-sky-300 tabular-nums">{stats.completionRate}%</span>
+                  </div>
                 </div>
               </button>
             </div>
@@ -433,45 +458,57 @@ const Dashboard: React.FC<DashboardProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab && onNavigateTab('trackers')}
-              className="p-4 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-indigo-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between h-28 cursor-pointer"
+              className="h-full min-h-[120px] p-4 sm:p-5 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-indigo-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between cursor-pointer"
             >
               <div className="flex items-center justify-between w-full">
-                <div className="w-9 h-9 rounded-xl bg-indigo-500/12 text-indigo-400 flex items-center justify-center">
-                  <Radio size={18} />
+                <div className="w-11 h-11 rounded-2xl bg-indigo-500/12 text-indigo-400 flex items-center justify-center">
+                  <Radio size={21} />
                 </div>
-                <span className="text-xs font-semibold text-slate-300 tabular-nums">{stats.availableTrackers}</span>
+                <span className="text-2xl font-semibold text-white tabular-nums">{stats.availableTrackers}</span>
               </div>
               <div>
-                <span className="text-sm font-semibold text-white block">Rastreadores</span>
-                <span className="text-[11px] text-slate-400">Estoque e seriais</span>
+                <span className="text-[15px] font-semibold text-white block">Rastreadores</span>
+                <span className="text-xs text-slate-400 mt-0.5 block">Estoque e seriais</span>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigateTab && onNavigateTab('profile')}
-              className="p-4 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-emerald-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between h-28 cursor-pointer"
+              className="h-full min-h-[120px] p-4 sm:p-5 rounded-2xl bg-[#10141D] border border-white/[0.07] hover:border-emerald-400/30 text-left active:scale-[0.98] transition-all flex flex-col justify-between cursor-pointer"
             >
               <div className="flex items-center justify-between w-full">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/12 text-emerald-400 flex items-center justify-center">
-                  <UserCircle size={18} />
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-400 flex items-center justify-center">
+                  <UserCircle size={21} />
                 </div>
+                {currentUser.avatar ? (
+                  <img
+                    src={currentUser.avatar}
+                    alt={currentUser.name}
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-full object-cover border border-white/[0.12]"
+                  />
+                ) : (
+                  <span className="w-9 h-9 rounded-full bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-xs font-semibold text-slate-200">
+                    {currentUser.name.charAt(0).toUpperCase()}
+                  </span>
+                )}
               </div>
               <div>
-                <span className="text-sm font-semibold text-white block">Perfil</span>
-                <span className="text-[11px] text-slate-400">Conta e chave Pix</span>
+                <span className="text-[15px] font-semibold text-white block">Perfil</span>
+                <span className="text-xs text-slate-400 mt-0.5 block">Conta e chave Pix</span>
               </div>
             </button>
           </div>
 
-          <div className="flex items-center justify-between bg-[#10141D] p-2 rounded-2xl border border-white/[0.07]">
+          <div className="shrink-0 flex items-center justify-between bg-[#10141D] p-2.5 rounded-2xl border border-white/[0.07] min-h-[56px]">
             <button
               type="button"
               onClick={handlePrevMonth}
-              className="p-2 hover:bg-white/[0.06] active:scale-95 rounded-xl transition-colors text-slate-300"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white/[0.06] active:scale-95 rounded-xl transition-colors text-slate-300"
               aria-label="Mês anterior"
             >
-              <ChevronLeft size={19} />
+              <ChevronLeft size={20} />
             </button>
             <span className="text-sm font-semibold text-white tabular-nums">
               {months[selectedMonth]} {selectedYear}
@@ -479,10 +516,10 @@ const Dashboard: React.FC<DashboardProps> = ({
             <button
               type="button"
               onClick={handleNextMonth}
-              className="p-2 hover:bg-white/[0.06] active:scale-95 rounded-xl transition-colors text-slate-300"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white/[0.06] active:scale-95 rounded-xl transition-colors text-slate-300"
               aria-label="Próximo mês"
             >
-              <ChevronRight size={19} />
+              <ChevronRight size={20} />
             </button>
           </div>
         </div>
