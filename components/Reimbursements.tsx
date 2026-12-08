@@ -1,11 +1,11 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { 
-  Plus, Search, Trash2, X, Save, 
+  Plus, Trash2, X, Save, 
   CalendarDays, ChevronLeft, ChevronRight,
   Eye, Receipt, Upload, Loader2, DollarSign, FileText,
-  Edit, Calculator, AlertCircle, Users, ArrowRight, ArrowLeft,
-  CheckCircle2, Clock, Banknote
+  Edit, Calculator, AlertCircle, ArrowRight, ArrowLeft,
+  CheckCircle2, Clock, Banknote, CheckCheck
 } from 'lucide-react';
 import { 
   Reimbursement, ReimbursementType, ReimbursementStatus, User, UserRole 
@@ -17,15 +17,25 @@ interface ReimbursementsProps {
   users: User[];
   onSaveReimbursement: (data: Reimbursement) => Promise<void>;
   onDeleteReimbursement: (id: string) => Promise<void>;
+  onBulkUpdateStatus?: (items: Reimbursement[], newStatus: ReimbursementStatus) => Promise<void>;
+}
+
+interface ConfirmActionState {
+  mode: 'pay_single' | 'pay_all' | 'confirm_single' | 'confirm_all';
+  items: Reimbursement[];
+  totalEffective: number;
+  targetName?: string;
 }
 
 const Reimbursements: React.FC<ReimbursementsProps> = ({ 
-  reimbursements, currentUser, users, onSaveReimbursement, onDeleteReimbursement
+  reimbursements, currentUser, users, onSaveReimbursement, onDeleteReimbursement, onBulkUpdateStatus
 }) => {
   const [showForm, setShowForm] = useState(false);
   const [editingReimbursement, setEditingReimbursement] = useState<Reimbursement | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ConfirmActionState | null>(null);
+  const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   
   // Estado para Admin/Master controlar qual técnico está vendo
@@ -95,16 +105,36 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
     });
   }, [reimbursements, selectedMonth, selectedYear, viewingTechId, isManager]);
 
+  const getEffectiveValue = (r: Reimbursement) =>
+    r.type === ReimbursementType.MANUTENCAO_VEICULO ? r.value / 2 : r.value;
+
   // Cálculo do Total com Regra de 50% para Manutenção
   // Calcula o total VISÍVEL na tela
   const totalValue = useMemo(() => {
-    return filteredReimbursements.reduce((acc, r) => {
-      if (r.type === ReimbursementType.MANUTENCAO_VEICULO) {
-        return acc + (r.value / 2);
-      }
-      return acc + r.value;
-    }, 0);
+    return filteredReimbursements.reduce((acc, r) => acc + getEffectiveValue(r), 0);
   }, [filteredReimbursements]);
+
+  // Itens elegíveis para pagamento em lote (Admin/Master)
+  const payableReimbursements = useMemo(() => {
+    return filteredReimbursements.filter(
+      r => r.status === ReimbursementStatus.PENDENTE || r.status === ReimbursementStatus.APROVADO
+    );
+  }, [filteredReimbursements]);
+
+  const payableTotal = useMemo(() => {
+    return payableReimbursements.reduce((acc, r) => acc + getEffectiveValue(r), 0);
+  }, [payableReimbursements]);
+
+  // Itens elegíveis para confirmação de recebimento em lote (Técnico)
+  const confirmableReimbursements = useMemo(() => {
+    return filteredReimbursements.filter(
+      r => r.status === ReimbursementStatus.AGUARDANDO_CONFIRMACAO
+    );
+  }, [filteredReimbursements]);
+
+  const confirmableTotal = useMemo(() => {
+    return confirmableReimbursements.reduce((acc, r) => acc + getEffectiveValue(r), 0);
+  }, [confirmableReimbursements]);
 
   // Agrupamento
   const groupedReimbursements = useMemo(() => {
@@ -126,21 +156,21 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
     const techs = users.filter(u => u.role === UserRole.TECHNICIAN);
     
     return techs.map(tech => {
-        // Calcula o total do mês para este técnico específico
-        const techMonthTotal = reimbursements
-            .filter(r => {
-                const rDate = new Date(r.date + 'T12:00:00');
-                return r.technicianId === tech.id && 
-                       rDate.getMonth() === selectedMonth && 
-                       rDate.getFullYear() === selectedYear;
-            })
-            .reduce((acc, r) => {
-                const val = r.type === ReimbursementType.MANUTENCAO_VEICULO ? r.value / 2 : r.value;
-                return acc + val;
-            }, 0);
+        const techMonthItems = reimbursements.filter(r => {
+            const rDate = new Date(r.date + 'T12:00:00');
+            return r.technicianId === tech.id && 
+                   rDate.getMonth() === selectedMonth && 
+                   rDate.getFullYear() === selectedYear;
+        });
 
-        const pendingCount = reimbursements.filter(r => r.technicianId === tech.id && r.status === ReimbursementStatus.PENDENTE && new Date(r.date + 'T12:00:00').getMonth() === selectedMonth).length;
-        const waitingCount = reimbursements.filter(r => r.technicianId === tech.id && r.status === ReimbursementStatus.AGUARDANDO_CONFIRMACAO && new Date(r.date + 'T12:00:00').getMonth() === selectedMonth).length;
+        const techMonthTotal = techMonthItems.reduce((acc, r) => acc + getEffectiveValue(r), 0);
+
+        const pendingCount = techMonthItems.filter(
+            r => r.status === ReimbursementStatus.PENDENTE || r.status === ReimbursementStatus.APROVADO
+        ).length;
+        const waitingCount = techMonthItems.filter(
+            r => r.status === ReimbursementStatus.AGUARDANDO_CONFIRMACAO
+        ).length;
 
         return {
             ...tech,
@@ -216,24 +246,71 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
     setEditingReimbursement(null);
   };
 
-  // Funções de Fluxo de Pagamento
-  const handleMarkAsPaid = async (r: Reimbursement) => {
-    const confirm = window.confirm(`Deseja realizar o pagamento de ${r.value.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})} para ${r.technicianName}?`);
-    if (confirm) {
-      await onSaveReimbursement({
-        ...r,
-        status: ReimbursementStatus.AGUARDANDO_CONFIRMACAO
-      });
-    }
+  // Funções de Fluxo de Pagamento (Individual e em Lote)
+  const handleMarkAsPaid = (r: Reimbursement) => {
+    setConfirmAction({
+      mode: 'pay_single',
+      items: [r],
+      totalEffective: getEffectiveValue(r),
+      targetName: r.technicianName,
+    });
   };
 
-  const handleConfirmReceipt = async (r: Reimbursement) => {
-    const confirm = window.confirm("Você confirma que recebeu este valor em sua conta?");
-    if (confirm) {
-      await onSaveReimbursement({
-        ...r,
-        status: ReimbursementStatus.PAGO
-      });
+  const handlePayAll = () => {
+    if (payableReimbursements.length === 0) return;
+    const techName = viewingTechId
+      ? users.find(u => u.id === viewingTechId)?.name
+      : undefined;
+    setConfirmAction({
+      mode: 'pay_all',
+      items: payableReimbursements,
+      totalEffective: payableTotal,
+      targetName: techName,
+    });
+  };
+
+  const handleConfirmReceipt = (r: Reimbursement) => {
+    setConfirmAction({
+      mode: 'confirm_single',
+      items: [r],
+      totalEffective: getEffectiveValue(r),
+    });
+  };
+
+  const handleConfirmAllReceipts = () => {
+    if (confirmableReimbursements.length === 0) return;
+    setConfirmAction({
+      mode: 'confirm_all',
+      items: confirmableReimbursements,
+      totalEffective: confirmableTotal,
+    });
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!confirmAction || isBulkProcessing) return;
+    setIsBulkProcessing(true);
+
+    const newStatus =
+      confirmAction.mode === 'pay_single' || confirmAction.mode === 'pay_all'
+        ? ReimbursementStatus.AGUARDANDO_CONFIRMACAO
+        : ReimbursementStatus.PAGO;
+
+    try {
+      if (confirmAction.items.length > 1 && onBulkUpdateStatus) {
+        await onBulkUpdateStatus(confirmAction.items, newStatus);
+      } else if (confirmAction.items.length === 1) {
+        await onSaveReimbursement({
+          ...confirmAction.items[0],
+          status: newStatus,
+        });
+      } else {
+        for (const item of confirmAction.items) {
+          await onSaveReimbursement({ ...item, status: newStatus });
+        }
+      }
+    } finally {
+      setIsBulkProcessing(false);
+      setConfirmAction(null);
     }
   };
 
@@ -262,8 +339,8 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
   // 1. Visão de Seleção de Técnicos (Apenas Admin/Master quando nenhum técnico selecionado)
   if (isManager && !viewingTechId) {
     return (
-        <div className="flex h-full animate-in fade-in duration-500 overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 md:space-y-8 bg-slate-50/30">
+        <div className="flex h-full animate-in fade-in duration-500 overflow-hidden bg-[#F6F8FB]">
+            <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 md:space-y-8 bg-[#F6F8FB]">
                 <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4">
                     <div>
                         <h1 className="text-2xl md:text-3xl font-black text-slate-800 uppercase tracking-tight">Gestão de Reembolsos</h1>
@@ -337,8 +414,8 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
 
   // 2. Visão Detalhada (Tabela) - Usada por Técnicos OU por Admins vendo um técnico específico
   return (
-    <div className="flex h-full animate-in fade-in duration-500 overflow-hidden">
-      <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 md:space-y-8 bg-slate-50/30">
+    <div className="flex h-full animate-in fade-in duration-500 overflow-hidden bg-[#F6F8FB]">
+      <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 md:space-y-8 bg-[#F6F8FB]">
         
         {/* Header */}
         <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4">
@@ -382,18 +459,55 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
           </div>
         </div>
 
-        {/* Card de Total */}
-        <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100 flex items-center justify-between">
+        {/* Card de Total + Ação em Lote (Pagar Tudo / Confirmar Todos Recebimentos) */}
+        <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
            <div>
               <p className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">
                   {isManager && viewingTechId ? 'Total deste Técnico' : 'Total a Reembolsar'}
               </p>
-              <h2 className="text-3xl font-black text-slate-900">
+              <h2 className="text-3xl font-black text-slate-900 tabular-nums">
                  {totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
               </h2>
+              {isManager && payableReimbursements.length > 0 && (
+                <p className="text-xs font-semibold text-emerald-600 mt-1 tabular-nums">
+                  {payableReimbursements.length} {payableReimbursements.length === 1 ? 'pendente' : 'pendentes'} de pagamento ({payableTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })})
+                </p>
+              )}
+              {!isManager && confirmableReimbursements.length > 0 && (
+                <p className="text-xs font-semibold text-indigo-600 mt-1 tabular-nums">
+                  {confirmableReimbursements.length} {confirmableReimbursements.length === 1 ? 'pagamento aguardando' : 'pagamentos aguardando'} sua confirmação ({confirmableTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })})
+                </p>
+              )}
            </div>
-           <div className="p-4 bg-emerald-50 rounded-2xl text-emerald-600">
-              <Calculator size={28} />
+
+           <div className="flex items-center gap-3 self-stretch sm:self-auto">
+              {/* Botão PAGAR TUDO (Login Admin / Master) */}
+              {isManager && payableReimbursements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePayAll}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-2xl text-xs font-black uppercase tracking-wide shadow-lg shadow-emerald-600/20 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Banknote size={17} />
+                  <span>Pagar Tudo ({payableReimbursements.length})</span>
+                </button>
+              )}
+
+              {/* Botão CONFIRMAR TODOS RECEBIMENTOS (Login Técnico) */}
+              {!isManager && confirmableReimbursements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleConfirmAllReceipts}
+                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-2xl text-xs font-black uppercase tracking-wide shadow-lg shadow-indigo-600/20 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCheck size={17} />
+                  <span>Confirmar Todos Recebimentos ({confirmableReimbursements.length})</span>
+                </button>
+              )}
+
+              <div className="hidden sm:flex p-4 bg-emerald-50 rounded-2xl text-emerald-600 shrink-0">
+                 <Calculator size={28} />
+              </div>
            </div>
         </div>
 
@@ -606,6 +720,134 @@ const Reimbursements: React.FC<ReimbursementsProps> = ({
                         <span>{isSaving ? 'Salvando...' : (editingReimbursement ? 'Salvar Edição' : 'Registrar')}</span>
                     </button>
                 </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Confirmação (Pagamento / Recebimento Individual ou em Lote) */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#0A192F]/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
+                    confirmAction.mode === 'pay_single' || confirmAction.mode === 'pay_all'
+                      ? 'bg-emerald-50 text-emerald-600'
+                      : 'bg-indigo-50 text-indigo-600'
+                  }`}
+                >
+                  {confirmAction.mode === 'pay_single' || confirmAction.mode === 'pay_all' ? (
+                    <Banknote size={20} />
+                  ) : (
+                    <CheckCheck size={20} />
+                  )}
+                </div>
+                <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">
+                  {confirmAction.mode === 'pay_all'
+                    ? 'Pagar Todos os Reembolsos'
+                    : confirmAction.mode === 'pay_single'
+                    ? 'Confirmar Pagamento'
+                    : confirmAction.mode === 'confirm_all'
+                    ? 'Confirmar Todos Recebimentos'
+                    : 'Confirmar Recebimento'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={isBulkProcessing}
+                onClick={() => setConfirmAction(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-slate-600 leading-relaxed">
+                {confirmAction.mode === 'pay_all' ? (
+                  <>
+                    Deseja marcar todas as{' '}
+                    <strong className="text-slate-900">{confirmAction.items.length} despesas pendentes</strong>
+                    {confirmAction.targetName ? (
+                      <>
+                        {' '}de <strong className="text-slate-900 uppercase">{confirmAction.targetName}</strong>
+                      </>
+                    ) : null}{' '}
+                    em <strong className="text-slate-900">{months[selectedMonth]}/{selectedYear}</strong> como pagas?
+                  </>
+                ) : confirmAction.mode === 'pay_single' ? (
+                  <>
+                    Deseja realizar o pagamento desta despesa para{' '}
+                    <strong className="text-slate-900 uppercase">{confirmAction.targetName}</strong>?
+                  </>
+                ) : confirmAction.mode === 'confirm_all' ? (
+                  <>
+                    Você confirma que recebeu o valor de todos os{' '}
+                    <strong className="text-slate-900">{confirmAction.items.length} reembolsos</strong> de{' '}
+                    <strong className="text-slate-900">{months[selectedMonth]}/{selectedYear}</strong> em sua conta?
+                  </>
+                ) : (
+                  <>Você confirma que recebeu este valor em sua conta?</>
+                )}
+              </p>
+
+              <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                    {confirmAction.items.length > 1 ? `Valor total (${confirmAction.items.length} itens)` : 'Valor efetivo'}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 mt-0.5 tabular-nums">
+                    {confirmAction.totalEffective.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                  </p>
+                </div>
+                {confirmAction.items.some(r => r.type === ReimbursementType.MANUTENCAO_VEICULO) && (
+                  <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded-lg">
+                    Inclui rateio 50%
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isBulkProcessing}
+                  onClick={() => setConfirmAction(null)}
+                  className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkProcessing}
+                  onClick={executeConfirmedAction}
+                  className={`flex items-center gap-2 px-5 py-2.5 text-white text-xs font-black uppercase tracking-wide rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-60 ${
+                    confirmAction.mode === 'pay_single' || confirmAction.mode === 'pay_all'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                  }`}
+                >
+                  {isBulkProcessing ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : confirmAction.mode === 'pay_single' || confirmAction.mode === 'pay_all' ? (
+                    <Banknote size={15} />
+                  ) : (
+                    <CheckCheck size={15} />
+                  )}
+                  <span>
+                    {isBulkProcessing
+                      ? 'Processando...'
+                      : confirmAction.mode === 'pay_all'
+                      ? 'Pagar Tudo'
+                      : confirmAction.mode === 'pay_single'
+                      ? 'Confirmar Pagamento'
+                      : confirmAction.mode === 'confirm_all'
+                      ? 'Confirmar Tudo'
+                      : 'Confirmar Recebimento'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

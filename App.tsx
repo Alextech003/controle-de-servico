@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { User, UserRole, Service, ServiceStatus, Reimbursement, Tracker, TrackerStatus, AppNotification } from './types';
+import { User, UserRole, Service, ServiceStatus, Reimbursement, ReimbursementStatus, ReimbursementType, Tracker, TrackerStatus, AppNotification } from './types';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import Services from './components/Services';
@@ -330,6 +330,52 @@ const App: React.FC = () => {
      try { await supabase.from('reimbursements').delete().eq('id', id); } catch (error) {}
   };
 
+  const handleBulkUpdateReimbursementsStatus = async (items: Reimbursement[], newStatus: ReimbursementStatus) => {
+     if (items.length === 0) return;
+     const ids = items.map(r => r.id);
+     const idSet = new Set(ids);
+
+     setReimbursements(prev => prev.map(r => idSet.has(r.id) ? { ...r, status: newStatus } : r));
+
+     // Notificação consolidada por técnico quando Admin/Master marca tudo como pago
+     if (currentUser?.role !== UserRole.TECHNICIAN && newStatus === ReimbursementStatus.AGUARDANDO_CONFIRMACAO) {
+         const byTech = new Map<string, Reimbursement[]>();
+         items.forEach(item => {
+             if (item.technicianId !== currentUser?.id) {
+                 const list = byTech.get(item.technicianId) || [];
+                 list.push(item);
+                 byTech.set(item.technicianId, list);
+             }
+         });
+
+         byTech.forEach((techItems, techId) => {
+             const totalEffective = techItems.reduce(
+                 (acc, r) => acc + (r.type === ReimbursementType.MANUTENCAO_VEICULO ? r.value / 2 : r.value),
+                 0
+             );
+             const formattedTotal = totalEffective.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+             notifyTechnician(
+                 techId,
+                 `Reembolsos Pagos (${techItems.length})`,
+                 `${techItems.length} ${techItems.length === 1 ? 'despesa foi marcada' : 'despesas foram marcadas'} como pagas (${formattedTotal}). Confirme o recebimento na aba Reembolsos.`
+             );
+         });
+     }
+
+     if (isDemoMode) return;
+
+     try {
+         const { error } = await supabase
+             .from('reimbursements')
+             .update({ status: newStatus })
+             .in('id', ids);
+         if (error) throw error;
+     } catch (error) {
+         console.error('Erro ao atualizar reembolsos em lote:', error);
+         fetchAllData();
+     }
+  };
+
   // --- CRUD Rastreadores (Estoque) ---
   const handleSaveTracker = async (tracker: Tracker) => {
      const oldTracker = trackers.find(t => t.id === tracker.id);
@@ -486,7 +532,7 @@ const App: React.FC = () => {
       case 'trackers':
         return <Trackers trackers={visibleTrackers} currentUser={currentUser} users={users} onSaveTracker={handleSaveTracker} onDeleteTracker={handleDeleteTracker} />;
       case 'reimbursements':
-        return <Reimbursements reimbursements={visibleReimbursements} currentUser={currentUser} users={users} onSaveReimbursement={handleSaveReimbursement} onDeleteReimbursement={handleDeleteReimbursement} />;
+        return <Reimbursements reimbursements={visibleReimbursements} currentUser={currentUser} users={users} onSaveReimbursement={handleSaveReimbursement} onDeleteReimbursement={handleDeleteReimbursement} onBulkUpdateStatus={handleBulkUpdateReimbursementsStatus} />;
       case 'users':
         if (currentUser.role !== UserRole.MASTER) return <div className="p-4 md:p-8">Acesso restrito.</div>;
         return <Users users={users} onSaveUser={handleSaveUser} onDeleteUser={handleDeleteUser} />;
