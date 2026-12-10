@@ -2,6 +2,7 @@
 import React from 'react';
 import { LayoutDashboard, ClipboardList, Users, UserCircle, LogOut, X, Receipt, Radio } from 'lucide-react';
 import { User, UserRole } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
   activeTab: string;
@@ -135,6 +136,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, currentUser,
 
         {/* Rodapé */}
         <div className="p-3 border-t border-white/[0.06]">
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={onLogout}

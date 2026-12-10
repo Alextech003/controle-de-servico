@@ -13,6 +13,7 @@ import Logo from './components/Logo';
 import MonthlyReminder from './components/MonthlyReminder';
 import ReimbursementIntro from './components/ReimbursementIntro';
 import NotificationsPanel from './components/NotificationsPanel';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { supabase, mapServiceFromDB, mapServiceToDB, mapUserFromDB, mapUserToDB, mapReimbursementFromDB, mapReimbursementToDB, mapTrackerFromDB, mapTrackerToDB, mapNotificationFromDB, mapNotificationToDB } from './lib/supabase';
 import { MOCK_USERS, MOCK_REIMBURSEMENTS, MOCK_TRACKERS, MOCK_SERVICES } from './constants';
 import { Loader2, Menu, Database, Bell, ChevronLeft } from 'lucide-react';
@@ -669,6 +670,7 @@ const App: React.FC = () => {
 
               {/* Controles do Lado Direito */}
               <div className="flex items-center gap-3">
+                <PWAInstallButton variant="compact" />
                 {/* Botão de Notificações */}
                 <button
                    type="button"
