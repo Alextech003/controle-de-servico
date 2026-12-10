@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.pages.airotracker_tecnicos.twa",
+      "sha256_cert_fingerprints": [
+        "62:39:81:19:07:5C:2E:DF:96:A3:11:A9:C3:3F:F9:6A:E9:FC:44:37:83:21:1C:77:14:0B:4A:41:30:19:E3:FE"
+      ]
+    }
+  }
+]
