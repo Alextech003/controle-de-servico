@@ -11,7 +11,7 @@ import {
   AreaChart, Area
 } from 'recharts';
 import {
-  Service, ServiceStatus, User, UserRole, Company, ServiceType,
+  Service, ServiceStatus, User, UserRole, Company, ServiceType, ServiceCategory,
   CancelledBy, Tracker, TrackerStatus, Reimbursement, ReimbursementStatus, ReimbursementType
 } from '../types';
 
@@ -187,6 +187,36 @@ const Dashboard: React.FC<DashboardProps> = ({
     });
   }, [filteredServices, stats.total]);
 
+  const CATEGORY_COLORS: Record<ServiceCategory, string> = {
+    [ServiceCategory.RASTREADOR]: '#38BDF8',
+    [ServiceCategory.CAMERA]: '#A78BFA',
+    [ServiceCategory.TELEMETRIA]: '#2DD4BF',
+    [ServiceCategory.RFID]: '#818CF8',
+    [ServiceCategory.IBUTTON]: '#FB923C',
+  };
+
+  const realizedServices = useMemo(
+    () => filteredServices.filter(s => s.status === ServiceStatus.REALIZADO),
+    [filteredServices]
+  );
+
+  const categoryData = useMemo(() => {
+    const totalRealized = realizedServices.length;
+    return Object.values(ServiceCategory).map((category) => {
+      const value = realizedServices.filter(
+        s => (s.serviceCategory || ServiceCategory.RASTREADOR) === category
+      ).length;
+      const percent = totalRealized > 0 ? Math.round((value / totalRealized) * 100) : 0;
+      return {
+        key: category,
+        name: category,
+        value,
+        percent,
+        color: CATEGORY_COLORS[category],
+      };
+    });
+  }, [realizedServices]);
+
   const operationData = useMemo(() => {
     return Object.values(ServiceType).map((type) => {
       const value = filteredServices.filter(s => s.type === type).length;
@@ -291,11 +321,15 @@ const Dashboard: React.FC<DashboardProps> = ({
       const title = item.payload?.name || label || item.name;
       const val = item.value;
       const revenue = item.payload?.revenue;
+      const percent = item.payload?.percent;
       return (
         <div className="bg-[#151A25] border border-white/[0.12] px-3.5 py-2.5 rounded-xl shadow-xl text-white">
           <p className="text-xs font-medium text-slate-400">{title}</p>
           <p className="text-sm font-semibold text-white mt-0.5 tabular-nums">
             {val} {val === 1 ? 'serviço' : 'serviços'}
+            {typeof percent === 'number' && (
+              <span className="text-xs font-medium text-slate-400 ml-1.5">({percent}%)</span>
+            )}
           </p>
           {typeof revenue === 'number' && (
             <p className="text-xs text-sky-400 font-medium mt-0.5 tabular-nums">
@@ -616,6 +650,70 @@ const Dashboard: React.FC<DashboardProps> = ({
               accentClass="bg-sky-500/15 text-sky-400"
               highlight
             />
+          </div>
+
+          {/* Gráfico-resumo por tipo de serviço realizado (Mobile) */}
+          <div className="bg-[#10141D] border border-white/[0.07] rounded-2xl p-4 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-white tracking-tight">
+                  Tipo de serviço realizado
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Equipamentos atendidos em {months[selectedMonth]}
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-sky-400 tabular-nums whitespace-nowrap">
+                {stats.realized} {stats.realized === 1 ? 'realizado' : 'realizados'}
+              </span>
+            </div>
+
+            {stats.realized === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                Nenhum serviço realizado neste mês.
+              </p>
+            ) : (
+              <>
+                <div className="h-2.5 w-full rounded-full bg-white/[0.05] overflow-hidden flex gap-0.5">
+                  {categoryData
+                    .filter((item) => item.value > 0)
+                    .map((item) => (
+                      <div
+                        key={item.key}
+                        className="h-full first:rounded-l-full last:rounded-r-full transition-all duration-300"
+                        style={{ width: `${Math.max(item.percent, 3)}%`, backgroundColor: item.color }}
+                        title={`${item.name}: ${item.value} (${item.percent}%)`}
+                      />
+                    ))}
+                </div>
+
+                <div className="space-y-3">
+                  {categoryData.map((item) => (
+                    <div key={item.key} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <span className="font-medium text-slate-200 truncate">{item.name}</span>
+                        </div>
+                        <div className="flex items-center gap-2.5 tabular-nums shrink-0">
+                          <span className="font-semibold text-white">{item.value}</span>
+                          <span className="text-slate-500 w-9 text-right">{item.percent}%</span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full bg-white/[0.05] rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{ width: `${item.percent}%`, backgroundColor: item.color }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1100,57 +1198,95 @@ const Dashboard: React.FC<DashboardProps> = ({
             </div>
           )}
 
-          {/* Estoque de Rastreadores Clean */}
+          {/* Gráfico-resumo: Tipo de serviço realizado no mês */}
           <div className={`${isAdmin ? 'lg:col-span-5' : ''} bg-[#10141D] border border-white/[0.07] rounded-2xl p-6 flex flex-col justify-between`}>
-            <div className="flex items-start justify-between gap-3 mb-5">
+            <div className="flex items-start justify-between gap-3 mb-4">
               <div>
                 <h2 className="text-[15px] font-semibold text-white tracking-tight">
-                  Estoque de rastreadores
+                  Tipo de serviço realizado
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Aparelhos disponíveis para instalação
+                  Resumo por equipamento atendido no mês
                 </p>
               </div>
-              <span className="text-sm font-semibold text-emerald-400 tabular-nums whitespace-nowrap">
-                {stats.availableTrackers} disponíveis
+              <span className="text-xs font-semibold text-sky-400 tabular-nums whitespace-nowrap">
+                {stats.realized} {stats.realized === 1 ? 'realizado' : 'realizados'}
               </span>
             </div>
 
-            <div className="space-y-4">
-              {([
-                { key: Company.AIROCLUBE, label: 'AiroClube', count: stats.byCompany[Company.AIROCLUBE], color: COLORS[Company.AIROCLUBE] },
-                { key: Company.AIROTRACKER, label: 'AiroTracker', count: stats.byCompany[Company.AIROTRACKER], color: COLORS[Company.AIROTRACKER] },
-                { key: Company.CARTRAC, label: 'Cartrac', count: stats.byCompany[Company.CARTRAC], color: COLORS[Company.CARTRAC] },
-              ]).map((item) => {
-                const share = stats.availableTrackers > 0 ? Math.round((item.count / stats.availableTrackers) * 100) : 0;
-                return (
-                  <div key={item.key} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-slate-200">{item.label}</span>
-                      <span className="tabular-nums text-slate-400">
-                        <strong className="text-white font-semibold">{item.count}</strong>{' '}
-                        {item.count === 1 ? 'aparelho' : 'aparelhos'}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full bg-white/[0.05] rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${share}%`, backgroundColor: item.color }}
+            {stats.realized === 0 ? (
+              <div className="flex-1 flex items-center justify-center py-12 text-sm text-slate-500">
+                Nenhum serviço realizado neste mês.
+              </div>
+            ) : (
+              <>
+                <div className="h-[210px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={categoryData}
+                      layout="vertical"
+                      margin={{ top: 4, right: 16, left: 6, bottom: 4 }}
+                      barCategoryGap="22%"
+                    >
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(255,255,255,0.05)" />
+                      <XAxis
+                        type="number"
+                        axisLine={false}
+                        tickLine={false}
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: '#64748B' }}
                       />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        axisLine={false}
+                        tickLine={false}
+                        width={84}
+                        tick={{ fontSize: 12, fill: '#CBD5E1', fontWeight: 500 }}
+                      />
+                      <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
+                      <Bar
+                        dataKey="value"
+                        radius={[0, 7, 7, 0]}
+                        barSize={20}
+                        background={{ fill: 'rgba(255,255,255,0.035)', radius: 7 }}
+                      >
+                        {categoryData.map((entry) => (
+                          <Cell key={entry.key} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className={`grid grid-cols-2 ${isAdmin ? 'sm:grid-cols-3' : 'sm:grid-cols-5'} gap-x-4 gap-y-3 pt-4 mt-3 border-t border-white/[0.06]`}>
+                  {categoryData.map((item) => (
+                    <div key={item.key} className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2 h-2 rounded-sm shrink-0"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span className="text-xs text-slate-400 truncate">{item.name}</span>
+                      </div>
+                      <div className="flex items-baseline gap-1.5 mt-1 tabular-nums">
+                        <span className="text-base font-semibold text-white">{item.value}</span>
+                        <span className="text-xs text-slate-500">{item.percent}%</span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  ))}
+                </div>
+              </>
+            )}
 
             {onNavigateTab && (
-              <div className="pt-4 mt-5 border-t border-white/[0.06] flex justify-end">
+              <div className="pt-4 mt-4 border-t border-white/[0.06] flex justify-end">
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('trackers')}
+                  onClick={() => onNavigateTab('services')}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
                 >
-                  <span>Gerenciar estoque</span>
+                  <span>Ver lista de serviços</span>
                   <ArrowUpRight size={14} />
                 </button>
               </div>
