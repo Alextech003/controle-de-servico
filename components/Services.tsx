@@ -391,13 +391,13 @@ const Services: React.FC<ServicesProps> = ({
   // Helper para estilos de badge (Equipamento / Modalidade)
   const getCategoryStyle = (category?: ServiceCategory) => {
     switch (category) {
-        case ServiceCategory.CAMERA: return 'bg-violet-50 text-violet-700 border-violet-200';
-        case ServiceCategory.TELEMETRIA: return 'bg-teal-50 text-teal-700 border-teal-200';
-        case ServiceCategory.RFID: return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-        case ServiceCategory.IBUTTON: return 'bg-orange-50 text-orange-700 border-orange-200';
+        case ServiceCategory.CAMERA: return 'bg-violet-100 text-violet-800 border-violet-200';
+        case ServiceCategory.TELEMETRIA: return 'bg-teal-100 text-teal-800 border-teal-200';
+        case ServiceCategory.RFID: return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+        case ServiceCategory.IBUTTON: return 'bg-orange-100 text-orange-800 border-orange-200';
         case ServiceCategory.RASTREADOR:
         default:
-          return 'bg-sky-50 text-sky-700 border-sky-200';
+          return 'bg-sky-100 text-sky-800 border-sky-200';
     }
   };
 
@@ -885,6 +885,7 @@ const Services: React.FC<ServicesProps> = ({
                   <th className="px-2 py-3 text-center whitespace-nowrap">Tipo</th>
                   <th className="px-2 py-3 text-center whitespace-nowrap">Empresa</th>
                   <th className="px-2 py-3 text-center whitespace-nowrap">Veículo</th>
+                  <th className="px-2 py-3 text-center whitespace-nowrap">Serviço</th>
                   <th className="px-2 py-3 text-center whitespace-nowrap">Placa</th>
                   <th className="px-2.5 py-3 whitespace-nowrap text-right">Valor</th>
                   <th className="px-2 py-3 print:hidden text-center whitespace-nowrap">Ações</th>
@@ -893,14 +894,14 @@ const Services: React.FC<ServicesProps> = ({
               <tbody className="divide-y divide-slate-50">
                 {Object.keys(groupedServices).length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-6 py-10 text-center text-slate-400 font-bold uppercase tracking-widest text-xs">Nenhum registro encontrado</td>
+                    <td colSpan={11} className="px-6 py-10 text-center text-slate-400 font-bold uppercase tracking-widest text-xs">Nenhum registro encontrado</td>
                   </tr>
                 ) : (
                   Object.keys(groupedServices).sort((a, b) => new Date(b).getTime() - new Date(a).getTime()).map(date => (
                     <React.Fragment key={date}>
                         {/* Linha Divisória de Data */}
                         <tr className="bg-slate-50/50">
-                            <td colSpan={10} className="px-3 py-2">
+                            <td colSpan={11} className="px-3 py-2">
                                 <div className="flex items-center w-full">
                                     <div className="h-px bg-blue-200 flex-1"></div>
                                     <div className="px-3 py-1 bg-white border border-blue-100 rounded-full flex items-center space-x-2 shadow-sm mx-4">
@@ -1038,25 +1039,23 @@ const Services: React.FC<ServicesProps> = ({
                                           </div>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap">
-                                          <div className="flex flex-col items-center gap-1">
-                                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase border ${getTypeStyle(s.type)}`}>
-                                                {s.type.substring(0, 10)}{s.type.length > 10 ? '.' : ''}
-                                            </span>
-                                            {s.serviceCategory && (
-                                              <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold uppercase border tracking-wide ${getCategoryStyle(s.serviceCategory)}`}>
-                                                {s.serviceCategory}
-                                              </span>
-                                            )}
-                                          </div>
+                                          <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getTypeStyle(s.type)}`}>
+                                              {s.type.substring(0, 10)}{s.type.length > 10 ? '.' : ''}
+                                          </span>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap">
                                           <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getCompanyStyle(s.company)}`}>
-                                              {s.company.substring(0, 10)}
+                                              {s.company.substring(0, 12)}
                                           </span>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap max-w-[130px] truncate" title={s.vehicle}>
                                           <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded max-w-full truncate">
                                               {s.vehicle || '-'}
+                                          </span>
+                                      </td>
+                                      <td className="px-2 py-2 text-center whitespace-nowrap">
+                                          <span className={`inline-flex items-center text-[9px] font-black uppercase px-2 py-0.5 rounded border ${getCategoryStyle(s.serviceCategory || ServiceCategory.RASTREADOR)}`}>
+                                              {s.serviceCategory || ServiceCategory.RASTREADOR}
                                           </span>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap">
