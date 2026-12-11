@@ -12,6 +12,7 @@ import Login from './components/Login';
 import Logo from './components/Logo';
 import MonthlyReminder from './components/MonthlyReminder';
 import ReimbursementIntro from './components/ReimbursementIntro';
+import ServiceCategoryIntro from './components/ServiceCategoryIntro';
 import NotificationsPanel from './components/NotificationsPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { supabase, mapServiceFromDB, mapServiceToDB, mapUserFromDB, mapUserToDB, mapReimbursementFromDB, mapReimbursementToDB, mapTrackerFromDB, mapTrackerToDB, mapNotificationFromDB, mapNotificationToDB } from './lib/supabase';
@@ -159,6 +160,35 @@ const App: React.FC = () => {
       if (!isDemoMode) {
           // Atualiza em lote ou um por um (Supabase suporta update com filtro)
           await supabase.from('notifications').update({ is_read: true }).eq('recipient_id', currentUser?.id);
+      }
+  };
+
+  const handleAcknowledgeTutorial = async (tutorialId: string, title: string, message: string) => {
+      if (!currentUser) return;
+      const alreadyExists = notifications.some(
+          n => n.recipientId === currentUser.id && n.relatedEntityId === tutorialId
+      );
+      if (alreadyExists) return;
+
+      const tutorialNotif: AppNotification = {
+          id: crypto.randomUUID(),
+          createdAt: new Date().toISOString(),
+          recipientId: currentUser.id,
+          authorName: 'AiroTracker',
+          title,
+          message,
+          isRead: true,
+          relatedEntityId: tutorialId
+      };
+
+      setNotifications(prev => [tutorialNotif, ...prev]);
+
+      if (!isDemoMode) {
+          try {
+              await supabase.from('notifications').insert(mapNotificationToDB(tutorialNotif));
+          } catch (error) {
+              console.error('Erro ao registrar confirmação do tutorial:', error);
+          }
       }
   };
 
@@ -559,6 +589,13 @@ const App: React.FC = () => {
 
       {currentUser && <MonthlyReminder currentUser={currentUser} />}
       {currentUser && <ReimbursementIntro />}
+      {currentUser && (
+        <ServiceCategoryIntro
+          currentUser={currentUser}
+          notifications={notifications}
+          onAcknowledge={handleAcknowledgeTutorial}
+        />
+      )}
       
       {/* PAINEL DE NOTIFICAÇÕES (SLIDE OVER) */}
       <NotificationsPanel 
