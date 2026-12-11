@@ -1,6 +1,6 @@
 
 import { createClient } from '@supabase/supabase-js';
-import { Service, User, ServiceType, Company, ServiceStatus, CancelledBy, UserRole, Reimbursement, ReimbursementType, ReimbursementStatus, Tracker, TrackerStatus, AppNotification } from '../types';
+import { Service, User, ServiceType, ServiceCategory, Company, ServiceStatus, CancelledBy, UserRole, Reimbursement, ReimbursementType, ReimbursementStatus, Tracker, TrackerStatus, AppNotification } from '../types';
 
 // =========================================================================
 // CONFIGURAÇÃO DO BANCO DE DADOS
@@ -19,36 +19,46 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 // MAPPERS (Converte dados do Banco Snake_Case para o App CamelCase e vice-versa)
 // =========================================================================
 
-export const mapServiceFromDB = (s: any): Service => ({
-  id: s.id,
-  date: s.date,
-  customerName: s.customer_name,
-  neighborhood: s.neighborhood || '',
-  type: s.type as ServiceType,
-  company: s.company as Company,
-  vehicle: s.vehicle || '',
-  plate: s.plate,
-  value: Number(s.value),
-  status: s.status as ServiceStatus,
-  technicianId: s.technician_id,
-  technicianName: s.technician_name,
-  cancellationReason: s.cancellation_reason,
-  cancelledBy: s.cancelled_by as CancelledBy,
-  improductiveReason: s.improductive_reason || (s.status === ServiceStatus.IMPRODUTIVO ? s.cancellation_reason : undefined),
-  imei: s.imei,
-  // Novos Campos Mapeados
-  hasExchange: s.has_exchange,
-  removedImei: s.removed_imei,
-  removedModel: s.removed_model,
-  removedCompany: s.removed_company as Company
-});
+export const mapServiceFromDB = (s: any): Service => {
+  const rawType = typeof s.type === 'string' ? s.type : ServiceType.INSTALACAO;
+  const [baseType, rawCategory] = rawType.split(' | ').map((part: string) => part.trim());
+  const parsedCategory =
+    rawCategory && Object.values(ServiceCategory).includes(rawCategory as ServiceCategory)
+      ? (rawCategory as ServiceCategory)
+      : undefined;
+
+  return {
+    id: s.id,
+    date: s.date,
+    customerName: s.customer_name,
+    neighborhood: s.neighborhood || '',
+    type: (baseType as ServiceType) || ServiceType.INSTALACAO,
+    serviceCategory: parsedCategory,
+    company: s.company as Company,
+    vehicle: s.vehicle || '',
+    plate: s.plate,
+    value: Number(s.value),
+    status: s.status as ServiceStatus,
+    technicianId: s.technician_id,
+    technicianName: s.technician_name,
+    cancellationReason: s.cancellation_reason,
+    cancelledBy: s.cancelled_by as CancelledBy,
+    improductiveReason: s.improductive_reason || (s.status === ServiceStatus.IMPRODUTIVO ? s.cancellation_reason : undefined),
+    imei: s.imei,
+    // Novos Campos Mapeados
+    hasExchange: s.has_exchange,
+    removedImei: s.removed_imei,
+    removedModel: s.removed_model,
+    removedCompany: s.removed_company as Company
+  };
+};
 
 export const mapServiceToDB = (s: Partial<Service>) => ({
   id: s.id,
   date: s.date,
   customer_name: s.customerName,
   neighborhood: s.neighborhood,
-  type: s.type,
+  type: s.type && s.serviceCategory ? `${s.type} | ${s.serviceCategory}` : s.type,
   company: s.company,
   vehicle: s.vehicle,
   plate: s.plate,

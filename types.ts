@@ -23,6 +23,14 @@ export enum ServiceType {
   MANUTENCAO = 'Manutenção'
 }
 
+export enum ServiceCategory {
+  RASTREADOR = 'Rastreador',
+  CAMERA = 'Câmera',
+  TELEMETRIA = 'Telemetria',
+  RFID = 'RFID',
+  IBUTTON = 'iButton'
+}
+
 export enum Company {
   AIROCLUBE = 'Airoclube',
   AIROTRACKER = 'Airotracker',
@@ -72,6 +80,7 @@ export interface Service {
   customerName: string;
   neighborhood: string;
   type: ServiceType;
+  serviceCategory?: ServiceCategory;
   company: Company;
   vehicle: string;
   plate: string;

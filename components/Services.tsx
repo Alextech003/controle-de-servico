@@ -10,7 +10,7 @@ import {
   AlertTriangle, ZoomIn, ZoomOut, Maximize2, RotateCcw
 } from 'lucide-react';
 import { 
-  Service, ServiceStatus, ServiceType, Company, 
+  Service, ServiceStatus, ServiceType, ServiceCategory, Company, 
   User, UserRole, CancelledBy, Tracker, TrackerStatus,
   Reimbursement, ReimbursementStatus, ReimbursementType
 } from '../types';
@@ -280,6 +280,7 @@ const Services: React.FC<ServicesProps> = ({
     status: ServiceStatus.REALIZADO,
     value: 0.00,
     type: ServiceType.INSTALACAO,
+    serviceCategory: ServiceCategory.RASTREADOR,
     company: Company.AIROCLUBE,
     customerName: '',
     neighborhood: '',
@@ -338,7 +339,8 @@ const Services: React.FC<ServicesProps> = ({
       const matchesMonth = sDate.getMonth() === selectedMonth && sDate.getFullYear() === selectedYear;
       const matchesSearch = s.customerName.toLowerCase().includes(searchTerm.toLowerCase()) || 
                             s.plate.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                            s.neighborhood.toLowerCase().includes(searchTerm.toLowerCase());
+                            s.neighborhood.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                            (s.serviceCategory || '').toLowerCase().includes(searchTerm.toLowerCase());
       const matchesFilter = activeFilter === 'all' || 
                             (activeFilter === 'realized' && (s.status === ServiceStatus.REALIZADO || s.status === ServiceStatus.IMPRODUTIVO)) || 
                             (activeFilter === 'improductive' && s.status === ServiceStatus.IMPRODUTIVO) ||
@@ -386,6 +388,19 @@ const Services: React.FC<ServicesProps> = ({
     }
   };
 
+  // Helper para estilos de badge (Equipamento / Modalidade)
+  const getCategoryStyle = (category?: ServiceCategory) => {
+    switch (category) {
+        case ServiceCategory.CAMERA: return 'bg-violet-50 text-violet-700 border-violet-200';
+        case ServiceCategory.TELEMETRIA: return 'bg-teal-50 text-teal-700 border-teal-200';
+        case ServiceCategory.RFID: return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+        case ServiceCategory.IBUTTON: return 'bg-orange-50 text-orange-700 border-orange-200';
+        case ServiceCategory.RASTREADOR:
+        default:
+          return 'bg-sky-50 text-sky-700 border-sky-200';
+    }
+  };
+
   // Helper para estilos de badge (Empresa)
   const getCompanyStyle = (company: Company) => {
       switch (company) {
@@ -397,14 +412,14 @@ const Services: React.FC<ServicesProps> = ({
   };
 
   const handleExportExcel = () => {
-    const headers = "Data;Cliente;Bairro;Tipo;Empresa;Veículo;Placa;Valor;Status;Motivo Improdutivo / Cancelamento;IMEI;Técnico\n";
+    const headers = "Data;Cliente;Bairro;Tipo;Equipamento/Serviço;Empresa;Veículo;Placa;Valor;Status;Motivo Improdutivo / Cancelamento;IMEI;Técnico\n";
     const csv = filteredServices.map(s => {
       const reason = s.status === ServiceStatus.IMPRODUTIVO 
         ? (s.improductiveReason || '') 
         : s.status === ServiceStatus.CANCELADO 
         ? `${s.cancellationReason || ''} (${s.cancelledBy || ''})` 
         : '';
-      return `${s.date};${s.customerName};${s.neighborhood};${s.type};${s.company};${s.vehicle};${s.plate};${s.value.toFixed(2)};${s.status};${reason.replace(/;/g, ',')};${s.imei || ''};${s.technicianName}`;
+      return `${s.date};${s.customerName};${s.neighborhood};${s.type};${s.serviceCategory || 'Rastreador'};${s.company};${s.vehicle};${s.plate};${s.value.toFixed(2)};${s.status};${reason.replace(/;/g, ',')};${s.imei || ''};${s.technicianName}`;
     }).join("\n");
     const blob = new Blob(["\ufeff" + headers + csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
@@ -1023,9 +1038,16 @@ const Services: React.FC<ServicesProps> = ({
                                           </div>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap">
-                                          <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getTypeStyle(s.type)}`}>
-                                              {s.type.substring(0, 10)}{s.type.length > 10 ? '.' : ''}
-                                          </span>
+                                          <div className="flex flex-col items-center gap-1">
+                                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase border ${getTypeStyle(s.type)}`}>
+                                                {s.type.substring(0, 10)}{s.type.length > 10 ? '.' : ''}
+                                            </span>
+                                            {s.serviceCategory && (
+                                              <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-extrabold uppercase border tracking-wide ${getCategoryStyle(s.serviceCategory)}`}>
+                                                {s.serviceCategory}
+                                              </span>
+                                            )}
+                                          </div>
                                       </td>
                                       <td className="px-2 py-2 text-center whitespace-nowrap">
                                           <span className={`px-2 py-1 rounded-md text-[9px] font-black uppercase border ${getCompanyStyle(s.company)}`}>
@@ -1196,6 +1218,29 @@ const Services: React.FC<ServicesProps> = ({
                   <select className="w-full px-5 py-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-[#00AEEF] text-slate-900 font-black" value={formData.type} onChange={(e) => setFormData({...formData, type: e.target.value as ServiceType})}>
                     {Object.values(ServiceType).map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block text-xs font-black text-slate-500 uppercase mb-3 ml-1">Equipamento / Modalidade do Serviço *</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    {Object.values(ServiceCategory).map((category) => {
+                      const isSelected = (formData.serviceCategory || ServiceCategory.RASTREADOR) === category;
+                      return (
+                        <button
+                          key={category}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, serviceCategory: category })}
+                          className={`px-3 py-3.5 rounded-2xl border-2 text-xs font-black uppercase tracking-wide transition-all cursor-pointer active:scale-[0.98] ${
+                            isSelected
+                              ? 'bg-[#0A192F] text-white border-[#0A192F] shadow-md'
+                              : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:border-[#00AEEF] hover:text-slate-900'
+                          }`}
+                        >
+                          {category}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="md:col-span-3">
                   <label className="block text-xs font-black text-slate-500 uppercase mb-3 ml-1">Status Final *</label>
